@@ -302,3 +302,45 @@ No desarrollar todo de una vez.
 Trabajar paso a paso, entregar resultados verificables y mantener la coherencia de SmartFlow ETL durante todo el proyecto.
 
 Ante cualquier decisión arquitectónica importante, explicar las alternativas y sus consecuencias antes de implementarla.
+## FASE 2: INTEGRACIÓN DE N8N
+
+Una vez finalizados y verificados los entregables 1 al 10, comenzará una segunda fase del proyecto: integrar n8n con SmartFlow ETL.
+
+### Objetivo
+Incorporar n8n como herramienta de automatización e integración de aplicaciones externas, complementando el motor ETL existente.
+
+### Responsabilidades de cada tecnología
+- Python: procesamiento de datos y lógica ETL.
+- Pandas: limpieza y transformación de datos.
+- SQL Server: almacenamiento.
+- Prefect: ejecución, orquestación, reintentos y seguimiento de los flujos ETL.
+- n8n: recepción de eventos, integración con aplicaciones externas, disparo de procesos y envío de notificaciones.
+
+### Funcionalidades futuras
+1. Detectar la llegada de archivos Excel o CSV.
+2. Recibir archivos desde correo electrónico o servicios de almacenamiento.
+3. Iniciar automáticamente un flujo de Prefect.
+4. Consultar el resultado de la ejecución.
+5. Enviar notificaciones con registros procesados, rechazados y errores.
+6. Gestionar fallos de integración y reintentos.
+
+### Reglas obligatorias
+- No reemplazar Prefect por n8n.
+- No reescribir el motor ETL existente.
+- No modificar funcionalidades que ya funcionan sin justificación y autorización.
+- Mantener n8n como una capa independiente de integración.
+- Reutilizar los flujos y servicios existentes.
+- No incorporar nuevas tecnologías sin explicar su necesidad.
+- Implementar y verificar cada integración por separado.
+- No avanzar al siguiente paso sin comprobar el anterior.
+
+### Metodología
+Antes de comenzar la integración:
+1. Revisar el estado real del proyecto.
+2. Comprobar que los entregables 1 al 10 estén terminados.
+3. Revisar la arquitectura y los flujos existentes.
+4. Diseñar cómo se comunicarán n8n y Prefect.
+5. Proponer un plan de implementación.
+6. Esperar aprobación antes de modificar código.
+
+La integración de n8n constituye una segunda fase y no debe alterar el funcionamiento de la primera versión de SmartFlow ETL.
