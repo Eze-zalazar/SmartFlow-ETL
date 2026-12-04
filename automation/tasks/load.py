@@ -19,7 +19,7 @@ from database.repository import (
 )
 
 
-def _format_file_errors(file_errors: list[dict[str, str]]) -> list[dict[str, Any]]:
+def format_file_errors(file_errors: list[dict[str, str]]) -> list[dict[str, Any]]:
     """Convierte errores de lectura de archivo al formato de errores_procesamiento."""
     return [
         {
@@ -39,7 +39,7 @@ def load_etl_results(
     transformed_df: pd.DataFrame,
 ) -> dict[str, Any]:
     """Persiste ventas válidas, errores y métricas de ejecución en una corrida."""
-    all_errors = _format_file_errors(extraction.file_errors) + validation.rejected_records
+    all_errors = format_file_errors(extraction.file_errors) + validation.rejected_records
     total_records = len(extraction.data)
     valid_count = len(transformed_df)
     rejected_count = len(all_errors)

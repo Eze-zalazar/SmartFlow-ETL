@@ -9,9 +9,10 @@ from sqlalchemy import Engine
 
 from automation.tasks.extract import ExtractionResult, extract_files
 from automation.tasks.load import archive_processed_files, load_etl_results
+from automation.tasks.report import generate_errors_report, generate_results_report
 from automation.tasks.transform import transform_records
 from automation.tasks.validate import ValidationResult, validate_records
-from config.settings import INPUT_DIR, PROCESSED_DIR
+from config.settings import ERRORS_DIR, INPUT_DIR, PROCESSED_DIR, REPORTS_DIR
 from database.connection import init_db
 
 
@@ -44,14 +45,39 @@ def load_task(
     return load_etl_results(engine, extraction, validation, transformed_df)
 
 
+@task(name="generar-reportes")
+def report_task(
+    transformed_df: pd.DataFrame,
+    summary: dict[str, Any],
+    extraction: ExtractionResult,
+    validation: ValidationResult,
+    reports_dir: Path,
+    errors_dir: Path,
+) -> dict[str, str | None]:
+    """Task de Prefect para generar reportes Excel de resultados y errores."""
+    results_path = generate_results_report(transformed_df, summary, reports_dir)
+    errors_path = generate_errors_report(
+        rejected_records=validation.rejected_records,
+        file_errors=extraction.file_errors,
+        id_ejecucion=summary["id_ejecucion"],
+        errors_dir=errors_dir,
+    )
+    return {
+        "reporte_resultados": str(results_path),
+        "reporte_errores": str(errors_path) if errors_path else None,
+    }
+
+
 @flow(name="smartflow-etl-flow", log_prints=True)
 def run_etl_flow(
     input_dir: Path = INPUT_DIR,
     processed_dir: Path = PROCESSED_DIR,
+    reports_dir: Path = REPORTS_DIR,
+    errors_dir: Path = ERRORS_DIR,
     engine: Engine | None = None,
     archive_files: bool = True,
 ) -> dict[str, Any]:
-    """Ejecuta el pipeline completo: Extracción -> Validación -> Transformación -> Carga."""
+    """Ejecuta el pipeline completo: Extracción -> Validación -> Transformación -> Carga -> Reportes."""
     logger = get_run_logger()
     logger.info(f"Iniciando SmartFlow ETL sobre la carpeta: {input_dir}")
 
@@ -67,6 +93,16 @@ def run_etl_flow(
     validation = validate_task(extraction.data)
     transformed_df = transform_task(validation.valid_data)
     summary = load_task(active_engine, extraction, validation, transformed_df)
+
+    report_paths = report_task(
+        transformed_df,
+        summary,
+        extraction,
+        validation,
+        reports_dir,
+        errors_dir,
+    )
+    summary.update(report_paths)
 
     if archive_files and extraction.processed_files:
         moved = archive_processed_files(extraction.processed_files, input_dir, processed_dir)
