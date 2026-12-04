@@ -1,0 +1,80 @@
+"""Flow principal de Prefect que coordina todo el proceso SmartFlow ETL."""
+
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+from prefect import flow, get_run_logger, task
+from sqlalchemy import Engine
+
+from automation.tasks.extract import ExtractionResult, extract_files
+from automation.tasks.load import archive_processed_files, load_etl_results
+from automation.tasks.transform import transform_records
+from automation.tasks.validate import ValidationResult, validate_records
+from config.settings import INPUT_DIR, PROCESSED_DIR
+from database.connection import init_db
+
+
+@task(name="extraer-archivos", retries=2, retry_delay_seconds=5)
+def extract_task(input_dir: Path) -> ExtractionResult:
+    """Task de Prefect para extraer archivos CSV y Excel."""
+    return extract_files(input_dir)
+
+
+@task(name="validar-registros")
+def validate_task(df: pd.DataFrame) -> ValidationResult:
+    """Task de Prefect para validar reglas de negocio y duplicados en el lote."""
+    return validate_records(df)
+
+
+@task(name="transformar-registros")
+def transform_task(df: pd.DataFrame) -> pd.DataFrame:
+    """Task de Prefect para limpiar, normalizar y consolidar registros válidos."""
+    return transform_records(df)
+
+
+@task(name="cargar-sql-server", retries=2, retry_delay_seconds=5)
+def load_task(
+    engine: Engine,
+    extraction: ExtractionResult,
+    validation: ValidationResult,
+    transformed_df: pd.DataFrame,
+) -> dict[str, Any]:
+    """Task de Prefect para persistir resultados en SQL Server."""
+    return load_etl_results(engine, extraction, validation, transformed_df)
+
+
+@flow(name="smartflow-etl-flow", log_prints=True)
+def run_etl_flow(
+    input_dir: Path = INPUT_DIR,
+    processed_dir: Path = PROCESSED_DIR,
+    engine: Engine | None = None,
+    archive_files: bool = True,
+) -> dict[str, Any]:
+    """Ejecuta el pipeline completo: Extracción -> Validación -> Transformación -> Carga."""
+    logger = get_run_logger()
+    logger.info(f"Iniciando SmartFlow ETL sobre la carpeta: {input_dir}")
+
+    active_engine = init_db(engine)
+
+    extraction = extract_task(input_dir)
+    logger.info(
+        f"Archivos leídos: {len(extraction.processed_files)} | "
+        f"Errores de archivo: {len(extraction.file_errors)} | "
+        f"Filas totales: {len(extraction.data)}"
+    )
+
+    validation = validate_task(extraction.data)
+    transformed_df = transform_task(validation.valid_data)
+    summary = load_task(active_engine, extraction, validation, transformed_df)
+
+    if archive_files and extraction.processed_files:
+        moved = archive_processed_files(extraction.processed_files, input_dir, processed_dir)
+        logger.info(f"Archivos archivados en processed/: {len(moved)}")
+
+    logger.info(f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}")
+    return summary
+
+
+if __name__ == "__main__":
+    run_etl_flow()
