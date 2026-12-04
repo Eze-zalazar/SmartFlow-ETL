@@ -5,6 +5,7 @@ from typing import Any
 
 import pandas as pd
 from prefect import flow, get_run_logger, task
+from prefect.cache_policies import NO_CACHE
 from sqlalchemy import Engine
 
 from automation.tasks.extract import ExtractionResult, extract_files
@@ -35,7 +36,7 @@ def transform_task(df: pd.DataFrame) -> pd.DataFrame:
     return transform_records(df)
 
 
-@task(name="cargar-sql-server", retries=2, retry_delay_seconds=5)
+@task(name="cargar-sql-server", retries=2, retry_delay_seconds=5, cache_policy=NO_CACHE)
 def load_task(
     engine: Engine,
     extraction: ExtractionResult,
