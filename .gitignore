@@ -1,0 +1,41 @@
+# Entorno virtual de Python
+.venv/
+venv/
+env/
+
+# Variables de entorno y credenciales (nunca subir .env real)
+.env
+.env.*
+!.env.example
+
+# Archivos temporales y caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Pytest y cobertura
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs y archivos locales de Prefect
+*.log
+.prefect/
+
+# Datos de entrada/salida y reportes generados localmente
+data/input/*
+data/processed/*
+data/errors/*
+reports/*
+!data/input/.gitkeep
+!data/processed/.gitkeep
+!data/errors/.gitkeep
+!reports/.gitkeep
+
+# Archivos del sistema operativo y editor
+.DS_Store
+Thumbs.db
+.vscode/
