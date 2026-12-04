@@ -1,0 +1,87 @@
+"""Pruebas unitarias para el Gateway FastAPI de integración con n8n (Entregable F2-4)."""
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from automation.api.gateway import create_app
+
+
+def test_health_is_public() -> None:
+    client = TestClient(create_app())
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_upload_requires_valid_api_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SMARTFLOW_API_TOKEN", "token-secreto")
+    client = TestClient(create_app(input_dir=tmp_path))
+
+    resp_missing = client.post("/upload?filename=norte.csv", content=b"a,b\n1,2\n")
+    assert resp_missing.status_code == 401
+
+    resp_wrong = client.post(
+        "/upload?filename=norte.csv",
+        headers={"X-API-Key": "incorrecto"},
+        content=b"a,b\n1,2\n",
+    )
+    assert resp_wrong.status_code == 401
+
+
+def test_upload_writes_file_atomically_and_rejects_bad_extension(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SMARTFLOW_API_TOKEN", "token-secreto")
+    client = TestClient(create_app(input_dir=tmp_path))
+
+    bad_ext = client.post(
+        "/upload?filename=script.exe",
+        headers={"X-API-Key": "token-secreto"},
+        content=b"hola",
+    )
+    assert bad_ext.status_code == 400
+
+    ok_resp = client.post(
+        "/upload?filename=../../sucursal_norte.csv",
+        headers={"X-API-Key": "token-secreto"},
+        content=b"codigo_operacion,sucursal\n001,Norte\n",
+    )
+    assert ok_resp.status_code == 201
+    assert ok_resp.json() == {"status": "uploaded", "filename": "sucursal_norte.csv"}
+    assert (tmp_path / "sucursal_norte.csv").exists()
+    assert not (tmp_path / "sucursal_norte.csv.tmp").exists()
+
+
+def test_run_etl_enqueues_prefect_flow_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SMARTFLOW_API_TOKEN", "token-secreto")
+    monkeypatch.setenv("SMARTFLOW_PREFECT_API_URL", "http://127.0.0.1:4200/api")
+    monkeypatch.setenv("PREFECT_DEPLOYMENT_NAME", "smartflow-etl-flow/smartflow-etl-programado")
+
+    def prefect_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path.endswith(
+            "/deployments/name/smartflow-etl-flow/smartflow-etl-programado"
+        ):
+            return httpx.Response(200, json={"id": "dep-123"})
+        if request.method == "POST" and request.url.path.endswith(
+            "/deployments/dep-123/create_flow_run"
+        ):
+            return httpx.Response(201, json={"id": "run-456"})
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(prefect_handler)
+    client = TestClient(create_app(input_dir=tmp_path, prefect_transport=transport))
+
+    resp = client.post("/run-etl", headers={"X-API-Key": "token-secreto"})
+    assert resp.status_code == 202
+    assert resp.json() == {
+        "status": "enqueued",
+        "deployment": "smartflow-etl-flow/smartflow-etl-programado",
+        "flow_run_id": "run-456",
+    }

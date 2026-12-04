@@ -11,6 +11,7 @@ def start_schedule(cron_expression: str = "0 8 * * 1-5") -> None:
     run_etl_flow.serve(
         name="smartflow-etl-programado",
         cron=cron_expression,
+        global_limit=1,
         tags=["smartflow", "etl", "produccion"],
         description="Ejecución automática programada de SmartFlow ETL.",
     )

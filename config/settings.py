@@ -28,6 +28,24 @@ def get_n8n_webhook_url() -> str:
     return os.getenv("N8N_WEBHOOK_URL", "").strip()
 
 
+def get_api_token() -> str:
+    """Devuelve el token de autenticación para el Gateway HTTP."""
+    return os.getenv("SMARTFLOW_API_TOKEN", "").strip()
+
+
+def get_prefect_api_url() -> str:
+    """Devuelve la URL base de la API REST de Prefect Server."""
+    return os.getenv("SMARTFLOW_PREFECT_API_URL", "http://127.0.0.1:4200/api").strip().rstrip("/")
+
+
+def get_prefect_deployment_name() -> str:
+    """Devuelve el nombre completo del deployment (flow_name/deployment_name)."""
+    return os.getenv(
+        "PREFECT_DEPLOYMENT_NAME",
+        "smartflow-etl-flow/smartflow-etl-programado",
+    ).strip()
+
+
 def get_database_url(database_override: str | None = None) -> URL:
     """Construye la URL de conexión SQLAlchemy para SQL Server sin exponer credenciales."""
     host = os.getenv("SQL_SERVER_HOST", "localhost").strip()
