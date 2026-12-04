@@ -22,6 +22,7 @@ build/
 htmlcov/
 
 # Logs y archivos locales de Prefect
+logs/
 *.log
 .prefect/
 

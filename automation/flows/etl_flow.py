@@ -12,6 +12,7 @@ from automation.tasks.load import archive_processed_files, load_etl_results
 from automation.tasks.report import generate_errors_report, generate_results_report
 from automation.tasks.transform import transform_records
 from automation.tasks.validate import ValidationResult, validate_records
+from config.logging_config import setup_logging
 from config.settings import ERRORS_DIR, INPUT_DIR, PROCESSED_DIR, REPORTS_DIR
 from database.connection import init_db
 
@@ -79,37 +80,49 @@ def run_etl_flow(
 ) -> dict[str, Any]:
     """Ejecuta el pipeline completo: Extracción -> Validación -> Transformación -> Carga -> Reportes."""
     logger = get_run_logger()
-    logger.info(f"Iniciando SmartFlow ETL sobre la carpeta: {input_dir}")
+    file_logger = setup_logging()
+    msg_start = f"Iniciando SmartFlow ETL sobre la carpeta: {input_dir}"
+    logger.info(msg_start)
+    file_logger.info(msg_start)
 
-    active_engine = init_db(engine)
+    try:
+        active_engine = init_db(engine)
 
-    extraction = extract_task(input_dir)
-    logger.info(
-        f"Archivos leídos: {len(extraction.processed_files)} | "
-        f"Errores de archivo: {len(extraction.file_errors)} | "
-        f"Filas totales: {len(extraction.data)}"
-    )
+        extraction = extract_task(input_dir)
+        msg_extract = (
+            f"Archivos leídos: {len(extraction.processed_files)} | "
+            f"Errores de archivo: {len(extraction.file_errors)} | "
+            f"Filas totales: {len(extraction.data)}"
+        )
+        logger.info(msg_extract)
+        file_logger.info(msg_extract)
 
-    validation = validate_task(extraction.data)
-    transformed_df = transform_task(validation.valid_data)
-    summary = load_task(active_engine, extraction, validation, transformed_df)
+        validation = validate_task(extraction.data)
+        transformed_df = transform_task(validation.valid_data)
+        summary = load_task(active_engine, extraction, validation, transformed_df)
 
-    report_paths = report_task(
-        transformed_df,
-        summary,
-        extraction,
-        validation,
-        reports_dir,
-        errors_dir,
-    )
-    summary.update(report_paths)
+        report_paths = report_task(
+            transformed_df,
+            summary,
+            extraction,
+            validation,
+            reports_dir,
+            errors_dir,
+        )
+        summary.update(report_paths)
 
-    if archive_files and extraction.processed_files:
-        moved = archive_processed_files(extraction.processed_files, input_dir, processed_dir)
-        logger.info(f"Archivos archivados en processed/: {len(moved)}")
+        if archive_files and extraction.processed_files:
+            moved = archive_processed_files(extraction.processed_files, input_dir, processed_dir)
+            logger.info(f"Archivos archivados en processed/: {len(moved)}")
+            file_logger.info(f"Archivos archivados en processed/: {len(moved)}")
 
-    logger.info(f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}")
-    return summary
+        msg_end = f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}"
+        logger.info(msg_end)
+        file_logger.info(msg_end)
+        return summary
+    except Exception as exc:
+        file_logger.error(f"Fallo técnico en SmartFlow ETL: {exc}")
+        raise
 
 
 if __name__ == "__main__":
