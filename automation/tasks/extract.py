@@ -1,6 +1,7 @@
 """Tareas de extracción de archivos CSV y Excel para SmartFlow ETL."""
 
 from dataclasses import dataclass, field
+import hashlib
 from pathlib import Path
 from typing import Callable
 from zipfile import BadZipFile
@@ -17,6 +18,17 @@ class ExtractionResult:
     data: pd.DataFrame = field(default_factory=pd.DataFrame)
     processed_files: list[str] = field(default_factory=list)
     file_errors: list[dict[str, str]] = field(default_factory=list)
+    file_hashes: dict[str, str] = field(default_factory=dict)
+    skipped_files: list[str] = field(default_factory=list)
+
+
+def compute_file_sha256(file_path: Path) -> str:
+    """Calcula el hash SHA-256 de un archivo leyéndolo por bloques."""
+    digest = hashlib.sha256()
+    with file_path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _read_csv(file_path: Path) -> pd.DataFrame:
@@ -58,13 +70,17 @@ def read_source_file(file_path: Path) -> pd.DataFrame:
     return _prepare_dataframe(df, file_path)
 
 
-def extract_files(input_dir: Path) -> ExtractionResult:
+def extract_files(
+    input_dir: Path,
+    known_hashes: set[str] | None = None,
+) -> ExtractionResult:
     """Lee todos los archivos CSV y Excel válidos dentro de una carpeta."""
     if not input_dir.exists() or not input_dir.is_dir():
         raise FileNotFoundError(f"La carpeta de entrada no existe: {input_dir}")
 
     result = ExtractionResult()
     frames: list[pd.DataFrame] = []
+    known = known_hashes or set()
 
     files = sorted(
         p for p in input_dir.iterdir()
@@ -72,6 +88,11 @@ def extract_files(input_dir: Path) -> ExtractionResult:
     )
 
     for file_path in files:
+        file_hash = compute_file_sha256(file_path)
+        if file_hash in known:
+            result.skipped_files.append(file_path.name)
+            continue
+
         try:
             df = read_source_file(file_path)
         except (pd.errors.EmptyDataError, pd.errors.ParserError, BadZipFile, ValueError, OSError) as exc:
@@ -79,6 +100,7 @@ def extract_files(input_dir: Path) -> ExtractionResult:
             continue
 
         result.processed_files.append(file_path.name)
+        result.file_hashes[file_path.name] = file_hash
         if not df.empty:
             frames.append(df)
 

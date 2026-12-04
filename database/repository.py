@@ -9,7 +9,12 @@ import pandas as pd
 from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
-from database.models import EjecucionETL, ErrorProcesamiento, VentaConsolidada
+from database.models import (
+    ArchivoIngestado,
+    EjecucionETL,
+    ErrorProcesamiento,
+    VentaConsolidada,
+)
 
 
 @dataclass
@@ -157,3 +162,49 @@ def get_execution_history(engine: Engine, limit: int = 20) -> list[EjecucionETL]
             .limit(limit)
         )
         return list(session.scalars(stmt).all())
+
+
+def get_processed_hashes(engine: Engine, hashes: list[str]) -> set[str]:
+    """Devuelve el subconjunto de hashes SHA-256 que ya fueron procesados previamente."""
+    if not hashes:
+        return set()
+
+    with Session(engine) as session:
+        stmt = select(ArchivoIngestado.hash_sha256).where(
+            ArchivoIngestado.hash_sha256.in_(hashes)
+        )
+        return set(session.scalars(stmt).all())
+
+
+def register_processed_files(
+    engine: Engine,
+    id_ejecucion: int,
+    files_with_hashes: dict[str, str],
+) -> int:
+    """Registra los hashes SHA-256 de los archivos procesados en la ejecución."""
+    if not files_with_hashes:
+        return 0
+
+    now = _utcnow_naive()
+    with Session(engine) as session:
+        with session.begin():
+            existing = set(
+                session.scalars(
+                    select(ArchivoIngestado.hash_sha256).where(
+                        ArchivoIngestado.hash_sha256.in_(list(files_with_hashes.values()))
+                    )
+                ).all()
+            )
+            new_entries = [
+                ArchivoIngestado(
+                    id_ejecucion=id_ejecucion,
+                    nombre_archivo=name,
+                    hash_sha256=file_hash,
+                    fecha_proceso=now,
+                )
+                for name, file_hash in files_with_hashes.items()
+                if file_hash not in existing
+            ]
+            if new_entries:
+                session.add_all(new_entries)
+            return len(new_entries)

@@ -8,20 +8,26 @@ from prefect import flow, get_run_logger, task
 from prefect.cache_policies import NO_CACHE
 from sqlalchemy import Engine
 
-from automation.tasks.extract import ExtractionResult, extract_files
-from automation.tasks.load import archive_processed_files, load_etl_results
+from automation.tasks.extract import ExtractionResult, compute_file_sha256, extract_files
+from automation.tasks.load import (
+    archive_processed_files,
+    isolate_corrupt_files,
+    load_etl_results,
+)
+from automation.tasks.lock import etl_execution_lock
 from automation.tasks.report import generate_errors_report, generate_results_report
 from automation.tasks.transform import transform_records
 from automation.tasks.validate import ValidationResult, validate_records
 from config.logging_config import setup_logging
-from config.settings import ERRORS_DIR, INPUT_DIR, PROCESSED_DIR, REPORTS_DIR
+from config.settings import ERRORS_DIR, INPUT_DIR, PROCESSED_DIR, REPORTS_DIR, SUPPORTED_EXTENSIONS
 from database.connection import init_db
+from database.repository import get_processed_hashes
 
 
 @task(name="extraer-archivos", retries=2, retry_delay_seconds=5)
-def extract_task(input_dir: Path) -> ExtractionResult:
+def extract_task(input_dir: Path, known_hashes: set[str] | None = None) -> ExtractionResult:
     """Task de Prefect para extraer archivos CSV y Excel."""
-    return extract_files(input_dir)
+    return extract_files(input_dir, known_hashes=known_hashes)
 
 
 @task(name="validar-registros")
@@ -87,40 +93,61 @@ def run_etl_flow(
     file_logger.info(msg_start)
 
     try:
-        active_engine = init_db(engine)
+        with etl_execution_lock(input_dir.parent / ".etl.lock"):
+            active_engine = init_db(engine)
 
-        extraction = extract_task(input_dir)
-        msg_extract = (
-            f"Archivos leídos: {len(extraction.processed_files)} | "
-            f"Errores de archivo: {len(extraction.file_errors)} | "
-            f"Filas totales: {len(extraction.data)}"
-        )
-        logger.info(msg_extract)
-        file_logger.info(msg_extract)
+            known_hashes: set[str] = set()
+            if input_dir.exists() and input_dir.is_dir():
+                candidate_hashes = [
+                    compute_file_sha256(p)
+                    for p in input_dir.iterdir()
+                    if p.is_file() and p.suffix.lower() in SUPPORTED_EXTENSIONS
+                ]
+                known_hashes = get_processed_hashes(active_engine, candidate_hashes)
 
-        validation = validate_task(extraction.data)
-        transformed_df = transform_task(validation.valid_data)
-        summary = load_task(active_engine, extraction, validation, transformed_df)
+            extraction = extract_task(input_dir, known_hashes=known_hashes)
+            msg_extract = (
+                f"Archivos leídos: {len(extraction.processed_files)} | "
+                f"Omitidos por hash: {len(extraction.skipped_files)} | "
+                f"Errores de archivo: {len(extraction.file_errors)} | "
+                f"Filas totales: {len(extraction.data)}"
+            )
+            logger.info(msg_extract)
+            file_logger.info(msg_extract)
 
-        report_paths = report_task(
-            transformed_df,
-            summary,
-            extraction,
-            validation,
-            reports_dir,
-            errors_dir,
-        )
-        summary.update(report_paths)
+            validation = validate_task(extraction.data)
+            transformed_df = transform_task(validation.valid_data)
+            summary = load_task(active_engine, extraction, validation, transformed_df)
 
-        if archive_files and extraction.processed_files:
-            moved = archive_processed_files(extraction.processed_files, input_dir, processed_dir)
-            logger.info(f"Archivos archivados en processed/: {len(moved)}")
-            file_logger.info(f"Archivos archivados en processed/: {len(moved)}")
+            report_paths = report_task(
+                transformed_df,
+                summary,
+                extraction,
+                validation,
+                reports_dir,
+                errors_dir,
+            )
+            summary.update(report_paths)
 
-        msg_end = f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}"
-        logger.info(msg_end)
-        file_logger.info(msg_end)
-        return summary
+            if archive_files:
+                if extraction.processed_files:
+                    moved = archive_processed_files(
+                        extraction.processed_files, input_dir, processed_dir
+                    )
+                    logger.info(f"Archivos archivados en processed/: {len(moved)}")
+                    file_logger.info(f"Archivos archivados en processed/: {len(moved)}")
+                if extraction.file_errors:
+                    corrupt_names = [err["archivo"] for err in extraction.file_errors]
+                    isolated = isolate_corrupt_files(corrupt_names, input_dir, errors_dir)
+                    logger.info(f"Archivos corruptos aislados en errors/: {len(isolated)}")
+                    file_logger.info(f"Archivos corruptos aislados en errors/: {len(isolated)}")
+
+            msg_end = (
+                f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}"
+            )
+            logger.info(msg_end)
+            file_logger.info(msg_end)
+            return summary
     except Exception as exc:
         file_logger.error(f"Fallo técnico en SmartFlow ETL: {exc}")
         raise

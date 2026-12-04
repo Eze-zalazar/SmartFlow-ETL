@@ -13,6 +13,7 @@ from automation.tasks.validate import ValidationResult
 from database.repository import (
     LoadSummary,
     finish_execution,
+    register_processed_files,
     save_processing_errors,
     save_valid_sales,
     start_execution,
@@ -53,6 +54,7 @@ def load_etl_results(
     try:
         load_summary: LoadSummary = save_valid_sales(engine, id_ejecucion, transformed_df)
         save_processing_errors(engine, id_ejecucion, all_errors)
+        register_processed_files(engine, id_ejecucion, extraction.file_hashes)
 
         estado = "CON_ERRORES" if rejected_count > 0 else "EXITOSO"
         mensaje = (
@@ -87,6 +89,7 @@ def load_etl_results(
         "id_ejecucion": id_ejecucion,
         "estado": estado,
         "archivos_procesados": len(extraction.processed_files),
+        "archivos_omitidos_hash": len(extraction.skipped_files),
         "registros_totales": total_records,
         "registros_validos": valid_count,
         "registros_rechazados": rejected_count,
@@ -95,25 +98,43 @@ def load_etl_results(
     }
 
 
+def _move_files_with_timestamp(
+    file_names: list[str],
+    source_dir: Path,
+    target_dir: Path,
+) -> list[str]:
+    """Mueve archivos entre carpetas agregando marca de tiempo para evitar colisiones."""
+    if not file_names:
+        return []
+
+    target_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    moved: list[str] = []
+
+    for name in file_names:
+        source = source_dir / name
+        if not source.exists():
+            continue
+        target_name = f"{source.stem}_{timestamp}{source.suffix}"
+        shutil.move(str(source), str(target_dir / target_name))
+        moved.append(target_name)
+
+    return moved
+
+
 def archive_processed_files(
     file_names: list[str],
     input_dir: Path,
     processed_dir: Path,
 ) -> list[str]:
     """Mueve los archivos ya procesados desde input hacia processed con marca de tiempo."""
-    if not file_names:
-        return []
+    return _move_files_with_timestamp(file_names, input_dir, processed_dir)
 
-    processed_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    moved: list[str] = []
 
-    for name in file_names:
-        source = input_dir / name
-        if not source.exists():
-            continue
-        target_name = f"{source.stem}_{timestamp}{source.suffix}"
-        shutil.move(str(source), str(processed_dir / target_name))
-        moved.append(target_name)
-
-    return moved
+def isolate_corrupt_files(
+    file_names: list[str],
+    input_dir: Path,
+    errors_dir: Path,
+) -> list[str]:
+    """Mueve archivos dañados desde input hacia errors para que no bloqueen futuras corridas."""
+    return _move_files_with_timestamp(file_names, input_dir, errors_dir)
