@@ -34,7 +34,7 @@ def _is_empty(value: Any) -> bool:
     return str(value).strip() == ""
 
 
-def _parse_date(value: str) -> date | None:
+def parse_date(value: str) -> date | None:
     """Intenta convertir un texto a fecha usando formatos soportados."""
     text = value.strip()
     # Si Excel/Pandas incluyó hora cero (ej. '2026-03-15 00:00:00'), tomamos la parte de fecha.
@@ -49,7 +49,7 @@ def _parse_date(value: str) -> date | None:
     return None
 
 
-def _parse_positive_int(value: str) -> int | None:
+def parse_positive_int(value: str) -> int | None:
     """Convierte un texto a entero positivo (> 0) o devuelve None si es inválido."""
     text = value.strip()
     try:
@@ -59,7 +59,7 @@ def _parse_positive_int(value: str) -> int | None:
     return number if number > 0 else None
 
 
-def _parse_positive_float(value: str) -> float | None:
+def parse_positive_float(value: str) -> float | None:
     """Convierte un texto a decimal positivo (> 0) o devuelve None si es inválido."""
     text = value.strip()
     if "," in text and "." not in text:
@@ -79,15 +79,15 @@ def _validate_row(row: dict[str, Any]) -> list[str]:
     if missing:
         errors.append(f"Campos obligatorios vacíos: {', '.join(missing)}")
 
-    if not _is_empty(row.get("fecha")) and _parse_date(str(row["fecha"])) is None:
+    if not _is_empty(row.get("fecha")) and parse_date(str(row["fecha"])) is None:
         errors.append("Formato de fecha inválido (esperado YYYY-MM-DD o DD/MM/YYYY)")
 
-    if not _is_empty(row.get("cantidad")) and _parse_positive_int(str(row["cantidad"])) is None:
+    if not _is_empty(row.get("cantidad")) and parse_positive_int(str(row["cantidad"])) is None:
         errors.append("Cantidad inválida (debe ser un entero mayor a 0)")
 
     if (
         not _is_empty(row.get("precio_unitario"))
-        and _parse_positive_float(str(row["precio_unitario"])) is None
+        and parse_positive_float(str(row["precio_unitario"])) is None
     ):
         errors.append("Precio unitario inválido (debe ser un número mayor a 0)")
 
