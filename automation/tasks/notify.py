@@ -1,0 +1,53 @@
+"""Tareas de notificación saliente hacia n8n mediante Webhook HTTP."""
+
+from typing import Any
+
+import httpx
+
+from config.settings import get_n8n_webhook_url
+
+
+def build_notification_payload(summary: dict[str, Any]) -> dict[str, Any]:
+    """Construye el payload JSON estandarizado con el resumen de ejecución."""
+    return {
+        "event": "smartflow.etl.completed",
+        "id_ejecucion": summary.get("id_ejecucion"),
+        "estado": summary.get("estado"),
+        "archivos_procesados": summary.get("archivos_procesados", 0),
+        "archivos_omitidos_hash": summary.get("archivos_omitidos_hash", 0),
+        "registros_totales": summary.get("registros_totales", 0),
+        "registros_validos": summary.get("registros_validos", 0),
+        "registros_rechazados": summary.get("registros_rechazados", 0),
+        "insertados": summary.get("insertados", 0),
+        "duplicados_omitidos": summary.get("duplicados_omitidos", 0),
+        "reporte_resultados": summary.get("reporte_resultados"),
+        "reporte_errores": summary.get("reporte_errores"),
+    }
+
+
+def send_n8n_notification(
+    summary: dict[str, Any],
+    webhook_url: str | None = None,
+    timeout_seconds: float = 10.0,
+    client: httpx.Client | None = None,
+) -> bool:
+    """Envía el resumen de ejecución al Webhook de n8n.
+
+    Devuelve True si se envió correctamente, o False si no hay URL configurada.
+    """
+    target_url = (webhook_url if webhook_url is not None else get_n8n_webhook_url()).strip()
+    if not target_url:
+        return False
+
+    payload = build_notification_payload(summary)
+
+    if client is not None:
+        response = client.post(target_url, json=payload, timeout=timeout_seconds)
+        response.raise_for_status()
+        return True
+
+    with httpx.Client(timeout=timeout_seconds) as http_client:
+        response = http_client.post(target_url, json=payload)
+        response.raise_for_status()
+
+    return True

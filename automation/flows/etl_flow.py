@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pandas as pd
 from prefect import flow, get_run_logger, task
 from prefect.cache_policies import NO_CACHE
@@ -15,6 +16,7 @@ from automation.tasks.load import (
     load_etl_results,
 )
 from automation.tasks.lock import etl_execution_lock
+from automation.tasks.notify import send_n8n_notification
 from automation.tasks.report import generate_errors_report, generate_results_report
 from automation.tasks.transform import transform_records
 from automation.tasks.validate import ValidationResult, validate_records
@@ -76,6 +78,12 @@ def report_task(
     }
 
 
+@task(name="notificar-n8n", retries=3, retry_delay_seconds=10, cache_policy=NO_CACHE)
+def notify_task(summary: dict[str, Any]) -> bool:
+    """Task de Prefect para enviar el resumen de ejecución a n8n."""
+    return send_n8n_notification(summary)
+
+
 @flow(name="smartflow-etl-flow", log_prints=True)
 def run_etl_flow(
     input_dir: Path = INPUT_DIR,
@@ -84,6 +92,7 @@ def run_etl_flow(
     errors_dir: Path = ERRORS_DIR,
     engine: Engine | None = None,
     archive_files: bool = True,
+    notify_webhook: bool = True,
 ) -> dict[str, Any]:
     """Ejecuta el pipeline completo: Extracción -> Validación -> Transformación -> Carga -> Reportes."""
     logger = get_run_logger()
@@ -141,6 +150,20 @@ def run_etl_flow(
                     isolated = isolate_corrupt_files(corrupt_names, input_dir, errors_dir)
                     logger.info(f"Archivos corruptos aislados en errors/: {len(isolated)}")
                     file_logger.info(f"Archivos corruptos aislados en errors/: {len(isolated)}")
+
+            if notify_webhook:
+                try:
+                    sent = notify_task(summary)
+                    summary["notificacion_n8n"] = sent
+                    if sent:
+                        logger.info("Notificación enviada a n8n correctamente.")
+                        file_logger.info("Notificación enviada a n8n correctamente.")
+                except httpx.HTTPError as exc:
+                    summary["notificacion_n8n"] = False
+                    logger.warning(f"No se pudo notificar a n8n (datos ya guardados): {exc}")
+                    file_logger.warning(
+                        f"No se pudo notificar a n8n (datos ya guardados): {exc}"
+                    )
 
             msg_end = (
                 f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}"

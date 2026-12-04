@@ -1,0 +1,103 @@
+"""Pruebas unitarias para notificaciones salientes hacia n8n (Entregable F2-3)."""
+
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+from sqlalchemy import create_engine
+
+from automation.flows.etl_flow import run_etl_flow
+from automation.tasks.notify import send_n8n_notification
+from database.connection import init_db
+
+
+def test_send_n8n_notification_skips_when_url_empty() -> None:
+    sent = send_n8n_notification({"id_ejecucion": 1, "estado": "EXITOSO"}, webhook_url="")
+    assert sent is False
+
+
+def test_send_n8n_notification_posts_expected_payload() -> None:
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["payload"] = json.loads(request.content.decode("utf-8"))
+        return httpx.Response(200, json={"ok": True})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    summary = {
+        "id_ejecucion": 10,
+        "estado": "EXITOSO",
+        "archivos_procesados": 2,
+        "archivos_omitidos_hash": 0,
+        "registros_totales": 5,
+        "registros_validos": 5,
+        "registros_rechazados": 0,
+        "insertados": 5,
+        "duplicados_omitidos": 0,
+        "reporte_resultados": "reports/res.xlsx",
+        "reporte_errores": None,
+    }
+
+    sent = send_n8n_notification(
+        summary,
+        webhook_url="http://localhost:5678/webhook/smartflow-etl",
+        client=client,
+    )
+
+    assert sent is True
+    assert captured["url"] == "http://localhost:5678/webhook/smartflow-etl"
+    assert captured["payload"]["event"] == "smartflow.etl.completed"
+    assert captured["payload"]["id_ejecucion"] == 10
+    assert captured["payload"]["insertados"] == 5
+
+
+def test_send_n8n_notification_raises_on_http_error() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="Error interno n8n")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+
+    with pytest.raises(httpx.HTTPStatusError):
+        send_n8n_notification(
+            {"id_ejecucion": 1, "estado": "EXITOSO"},
+            webhook_url="http://localhost:5678/webhook/test",
+            client=client,
+        )
+
+
+def test_run_etl_flow_does_not_fail_when_n8n_unreachable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_dir = tmp_path / "input"
+    processed_dir = tmp_path / "processed"
+    reports_dir = tmp_path / "reports"
+    errors_dir = tmp_path / "errors"
+    input_dir.mkdir()
+
+    (input_dir / "norte.csv").write_text(
+        "codigo_operacion,fecha,sucursal,cliente,producto,cantidad,precio_unitario\n"
+        "OP-700,2026-03-25,Norte,Ana,Teclado,1,1000\n",
+        encoding="utf-8",
+    )
+
+    def failing_notify(_summary: dict) -> bool:
+        raise httpx.ConnectError("n8n apagado")
+
+    monkeypatch.setattr("automation.flows.etl_flow.notify_task", failing_notify)
+    engine = init_db(create_engine("sqlite:///:memory:", future=True))
+
+    summary = run_etl_flow(
+        input_dir=input_dir,
+        processed_dir=processed_dir,
+        reports_dir=reports_dir,
+        errors_dir=errors_dir,
+        engine=engine,
+        notify_webhook=True,
+    )
+
+    assert summary["estado"] == "EXITOSO"
+    assert summary["insertados"] == 1
+    assert summary["notificacion_n8n"] is False

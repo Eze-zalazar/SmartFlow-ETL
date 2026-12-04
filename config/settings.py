@@ -23,6 +23,11 @@ def get_database_name() -> str:
     return os.getenv("SQL_SERVER_DATABASE", "SmartFlowETL").strip()
 
 
+def get_n8n_webhook_url() -> str:
+    """Devuelve la URL del webhook saliente de n8n (vacía si no está configurada)."""
+    return os.getenv("N8N_WEBHOOK_URL", "").strip()
+
+
 def get_database_url(database_override: str | None = None) -> URL:
     """Construye la URL de conexión SQLAlchemy para SQL Server sin exponer credenciales."""
     host = os.getenv("SQL_SERVER_HOST", "localhost").strip()
