@@ -1,0 +1,100 @@
+{
+  "name": "SmartFlow ETL - Ingesta y Disparo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartflow-ingesta",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-ingesta",
+      "name": "Recibir Archivo (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/upload",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "filename",
+              "value": "={{ $json.query.filename || 'sucursal_n8n.csv' }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.SMARTFLOW_API_TOKEN }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {}
+      },
+      "id": "http-upload",
+      "name": "Subir al Gateway (/upload)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:8000/run-etl",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.SMARTFLOW_API_TOKEN }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "http-run-etl",
+      "name": "Disparar Prefect (/run-etl)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 300]
+    }
+  ],
+  "connections": {
+    "Recibir Archivo (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Subir al Gateway (/upload)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Subir al Gateway (/upload)": {
+      "main": [
+        [
+          {
+            "node": "Disparar Prefect (/run-etl)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

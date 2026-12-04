@@ -91,16 +91,22 @@ erDiagram
 ```text
 SmartFlow ETL/
 ├── automation/
+│   ├── api/
+│   │   └── gateway.py           # Gateway FastAPI (/health, /upload, /run-etl)
 │   ├── flows/
 │   │   └── etl_flow.py          # Flow principal de Prefect
 │   ├── tasks/
-│   │   ├── extract.py           # Lectura de CSV y Excel
+│   │   ├── extract.py           # Lectura de CSV/Excel y hash SHA-256
 │   │   ├── validate.py          # Reglas de negocio y duplicados
 │   │   ├── transform.py         # Limpieza, normalización y cálculo de total
-│   │   ├── load.py              # Carga en SQL Server y archivado
+│   │   ├── load.py              # Carga en SQL Server, archivado y aislamiento
+│   │   ├── lock.py              # Lock atómico de concurrencia
+│   │   ├── notify.py            # Notificaciones salientes hacia n8n
 │   │   └── report.py            # Reportes Excel de resultados y errores
 │   └── schedules/
-│       └── etl_schedule.py      # Programación automática (cron)
+│       └── etl_schedule.py      # Programación automática (cron + global_limit=1)
+├── integrations/
+│   └── n8n/                     # Plantillas JSON importables para n8n
 ├── config/
 │   ├── settings.py              # Rutas y configuración de entorno
 │   └── logging_config.py        # Logging con filtro de secretos
@@ -204,6 +210,50 @@ Para presentar este proyecto en tu portfolio o GitHub, podés sumar capturas de:
 2. Logs de ejecución de `python -m automation.flows.etl_flow`.
 3. Reporte Excel generado en `reports/` (`Ventas_Consolidadas` y `Resumen_Ejecucion`).
 4. Tablero de Power BI conectado a `SmartFlowETL`.
+
+---
+
+## Fase 2: Integración con n8n
+
+**SmartFlow ETL** mantiene a **Prefect** como único orquestador ETL e incorpora **n8n** para integrar eventos externos (correos, Drive, webhooks) y enviar notificaciones.
+
+### Arquitectura de integración
+
+```mermaid
+flowchart LR
+    EXT["Eventos Externos<br/>(Email, Drive, Webhook)"] --> N8N["n8n (Docker :5678)"]
+    N8N -->|X-API-Key + /upload| GW["Gateway FastAPI (:8000)"]
+    N8N -->|X-API-Key + /run-etl| GW
+    GW -->|API REST| PREF["Prefect Server (:4200)<br/>global_limit=1"]
+    PREF --> ETL["run_etl_flow()<br/>(Lock + Hash SHA-256)"]
+    ETL --> SQL["SQL Server (:1433)"]
+    ETL -->|httpx Webhook| WH["n8n Webhook<br/>(Alertas)"]
+```
+
+### Cómo levantar la integración completa
+
+1. **Docker (SQL Server + n8n):**
+   ```powershell
+   docker compose up -d
+   ```
+   Accedé a n8n en `http://localhost:5678`.
+2. **Prefect Server (Terminal 1):**
+   ```powershell
+   prefect server start
+   ```
+3. **Deployment de Prefect con `global_limit=1` (Terminal 2):**
+   ```powershell
+   $env:PREFECT_API_URL="http://127.0.0.1:4200/api"
+   python -m automation.schedules.etl_schedule
+   ```
+4. **Gateway FastAPI (Terminal 3):**
+   ```powershell
+   uvicorn automation.api.gateway:app --host 127.0.0.1 --port 8000
+   ```
+5. **Importar workflows en n8n:**
+   - En la interfaz de n8n, importá los archivos de `integrations/n8n/`:
+     - `workflow_ingesta_y_disparo.json` *(sube archivos a `http://host.docker.internal:8000/upload` y dispara `/run-etl`)*.
+     - `workflow_notificacion_resultado.json` *(recibe el resumen de `N8N_WEBHOOK_URL` y bifurca entre éxito y errores)*.
 
 ## FASE 2: INTEGRACIÓN DE N8N
 
