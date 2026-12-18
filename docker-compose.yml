@@ -92,6 +92,7 @@ services:
       N8N_PORT: "5678"
       N8N_PROTOCOL: "http"
       WEBHOOK_URL: "http://localhost:5678/"
+      SLACK_WEBHOOK_URL: "${SLACK_WEBHOOK_URL:-}"
     volumes:
       - n8n_data:/home/node/.n8n
       - ./data/input:/data/input

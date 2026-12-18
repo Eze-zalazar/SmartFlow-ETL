@@ -33,19 +33,33 @@
       "position": [480, 300]
     },
     {
-      "parameters": {},
-      "id": "rama-exito",
-      "name": "Alerta Éxito (Conectar Email/Telegram)",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '✅ *SmartFlow ETL — Ejecución #' + $json.body.id_ejecucion + ' EXITOSA*\\n• Archivos procesados: ' + $json.body.archivos_procesados + ' (omitidos por hash: ' + $json.body.archivos_omitidos_hash + ')\\n• Registros totales: ' + $json.body.registros_totales + '\\n• Válidos / Insertados: ' + $json.body.registros_validos + ' / ' + $json.body.insertados + ' (duplicados omitidos: ' + $json.body.duplicados_omitidos + ')\\n• Rechazados: ' + $json.body.registros_rechazados + '\\n• Reporte: ' + ($json.body.reporte_resultados || 'N/A') }) }}",
+        "options": {}
+      },
+      "id": "slack-exito",
+      "name": "Slack Éxito",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [740, 200]
     },
     {
-      "parameters": {},
-      "id": "rama-error",
-      "name": "Alerta Errores (Conectar Email/Slack)",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '⚠️ *SmartFlow ETL — Ejecución #' + $json.body.id_ejecucion + ' (' + $json.body.estado + ')*\\n• Archivos procesados: ' + $json.body.archivos_procesados + '\\n• Registros totales: ' + $json.body.registros_totales + '\\n• Válidos / Insertados: ' + $json.body.registros_validos + ' / ' + $json.body.insertados + '\\n• Rechazados / Errores: ' + $json.body.registros_rechazados + '\\n• Reporte de errores: ' + ($json.body.reporte_errores || 'Revisar tabla errores_procesamiento') }) }}",
+        "options": {}
+      },
+      "id": "slack-error",
+      "name": "Slack Errores",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [740, 400]
     }
   ],
@@ -65,14 +79,14 @@
       "main": [
         [
           {
-            "node": "Alerta Éxito (Conectar Email/Telegram)",
+            "node": "Slack Éxito",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Alerta Errores (Conectar Email/Slack)",
+            "node": "Slack Errores",
             "type": "main",
             "index": 0
           }
