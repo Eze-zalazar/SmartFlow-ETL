@@ -165,7 +165,9 @@ pytest -v
 1. Abrí **Power BI Desktop**.
 2. Seleccioná **Obtener datos > SQL Server**.
 3. En Servidor ingresá `localhost,1433` y en Base de datos `SmartFlowETL`.
-4. Seleccioná las tablas `ventas_consolidadas`, `ejecuciones_etl`, `errores_procesamiento` y `archivos_ingestados`.
+4. Seleccioná las tablas `ventas_consolidadas`, `ejecuciones_etl`, `errores_procesamiento` y `archivos_ingestados`, o las vistas analíticas de [database/views.sql](database/views.sql).
+
+Para ver las medidas DAX y el diseño recomendado del tablero operativo, consultá [docs/powerbi.md](docs/powerbi.md).
 
 ---
 
