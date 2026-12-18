@@ -121,45 +121,28 @@ Al finalizar:
 
 ---
 
-## Modo avanzado: Integración con n8n, Gateway y Prefect Server
+## Modo avanzado: Despliegue completo con Docker (`docker compose up`)
 
-Este modo mantiene a **Prefect** como único orquestador ETL y suma **n8n** + **FastAPI Gateway** para recibir archivos externos y enviar notificaciones.
+Para levantar toda la plataforma con un solo comando (SQL Server, Prefect Server, Gateway FastAPI, Worker ETL y n8n):
 
-1. **Levantar SQL Server y n8n en Docker:**
-   ```bash
-   docker compose up -d
-   ```
-   n8n queda disponible en `http://localhost:5678`.
+```bash
+cp .env.example .env   # o Copy-Item .env.example .env en PowerShell
+docker compose up -d --build
+```
 
-2. **Iniciar Prefect Server (Terminal 1):**
-   ```bash
-   prefect server start
-   ```
+Servicios disponibles:
+- **Gateway FastAPI (Swagger):** `http://127.0.0.1:8000/docs`
+- **Prefect Server UI:** `http://127.0.0.1:4200`
+- **n8n UI:** `http://localhost:5678`
+- **SQL Server 2022:** `localhost,1433`
 
-3. **Registrar y servir el deployment con `global_limit=1` (Terminal 2):**
+Para procesar un archivo de `sample_data/` contra el stack en Docker sin usar la UI:
+- Copiá un archivo a `data/input/` y dispará `POST http://127.0.0.1:8000/run-etl` con cabecera `X-API-Key: <SMARTFLOW_API_TOKEN>`, o subilo directamente con `POST /upload`.
 
-   **Windows (PowerShell):**
-   ```powershell
-   $env:PREFECT_API_URL="http://127.0.0.1:4200/api"
-   python -m automation.schedules.etl_schedule
-   ```
-
-   **Linux / macOS:**
-   ```bash
-   export PREFECT_API_URL="http://127.0.0.1:4200/api"
-   python -m automation.schedules.etl_schedule
-   ```
-
-4. **Iniciar el Gateway FastAPI (Terminal 3):**
-   ```bash
-   uvicorn automation.api.gateway:app --host 127.0.0.1 --port 8000
-   ```
-   Documentación interactiva (Swagger) en `http://127.0.0.1:8000/docs`.
-
-5. **Importar los workflows en n8n:**
-   Desde la interfaz de n8n (`http://localhost:5678`), importá los archivos de `integrations/n8n/`:
-   - `workflow_ingesta_y_disparo.json`: recibe archivos vía webhook, los sube a `POST /upload` con `X-API-Key` y dispara `POST /run-etl`.
-   - `workflow_notificacion_resultado.json`: recibe el resumen publicado en `N8N_WEBHOOK_URL` y bifurca entre ejecución exitosa y ejecución con errores.
+### Importar los workflows en n8n
+Desde la interfaz de n8n (`http://localhost:5678`), importá los archivos de `integrations/n8n/`:
+- `workflow_ingesta_y_disparo.json`: recibe archivos vía webhook, los sube a `POST /upload` con `X-API-Key` y dispara `POST /run-etl`.
+- `workflow_notificacion_resultado.json`: recibe el resumen publicado en `N8N_WEBHOOK_URL` y bifurca entre ejecución exitosa y ejecución con errores.
 
 ---
 
@@ -209,7 +192,9 @@ SmartFlow ETL/
 ├── data/                        # input/, processed/, errors/
 ├── reports/                     # Reportes Excel generados
 ├── tests/                       # Suite Pytest (unitarias + integración)
-├── docker-compose.yml           # Contenedores SQL Server 2022 y n8n
+├── Dockerfile                   # Imagen Python 3.12 + ODBC Driver 18
+├── .dockerignore                # Exclusiones de build Docker
+├── docker-compose.yml           # Stack completo (SQL Server, Prefect, Gateway, Worker, n8n)
 ├── pytest.ini                   # Configuración de markers de Pytest
 ├── requirements.txt             # Dependencias Python
 └── .env.example                 # Plantilla de variables de entorno
@@ -228,6 +213,4 @@ SmartFlow ETL/
 
 ## Limitaciones y próximos pasos
 
-- **Despliegue parcial en Docker:** actualmente `docker-compose.yml` levanta SQL Server y n8n; Prefect Server y el Gateway FastAPI aún se inician localmente (próximo paso en Fase 3: containerizar ambos servicios).
-- **Dependencias implícitas en `requirements.txt`:** `fastapi`, `uvicorn` y `httpx` funcionan hoy como dependencias transitivas de Prefect; conviene fijarlas explícitamente antes de configurar CI.
 - **Observabilidad y conectores:** pendiente incorporar logs JSON estructurados con `id_ejecucion`, dead-letter para fallos de red y conectores adicionales (API REST, Google Sheets y notificaciones reales en Slack/Teams).
