@@ -3,4 +3,8 @@ pandas
 openpyxl
 sqlalchemy
 pyodbc
+fastapi
+uvicorn
+httpx
+python-dotenv
 pytest

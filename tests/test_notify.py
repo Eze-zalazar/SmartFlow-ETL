@@ -5,9 +5,10 @@ from pathlib import Path
 
 import httpx
 import pytest
+from prefect import flow
 from sqlalchemy import create_engine
 
-from automation.flows.etl_flow import run_etl_flow
+from automation.flows.etl_flow import notify_task, run_etl_flow
 from automation.tasks.notify import send_n8n_notification
 from database.connection import init_db
 
@@ -101,3 +102,28 @@ def test_run_etl_flow_does_not_fail_when_n8n_unreachable(
     assert summary["estado"] == "EXITOSO"
     assert summary["insertados"] == 1
     assert summary["notificacion_n8n"] is False
+
+
+def test_notify_task_retries_on_network_error_with_mocked_delay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = 0
+
+    def flaky_send(_summary: dict) -> bool:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise httpx.ConnectError("fallo temporal de red")
+        return True
+
+    monkeypatch.setattr("automation.flows.etl_flow.send_n8n_notification", flaky_send)
+
+    fast_notify = notify_task.with_options(retry_delay_seconds=0)
+
+    @flow(name="test-notify-retry-flow")
+    def _retry_flow() -> bool:
+        return fast_notify({"id_ejecucion": 99, "estado": "EXITOSO"})
+
+    result = _retry_flow()
+    assert result is True
+    assert attempts == 3

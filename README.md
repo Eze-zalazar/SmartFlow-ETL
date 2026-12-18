@@ -1,5 +1,7 @@
 # SmartFlow ETL
 
+[![CI](https://github.com/Eze-zalazar/SmartFlow-ETL/actions/workflows/ci.yml/badge.svg)](https://github.com/Eze-zalazar/SmartFlow-ETL/actions/workflows/ci.yml)
+
 > **English summary:** SmartFlow ETL is a modular Python automation platform that ingests multi-branch CSV and Excel files, validates business rules, normalizes records, and loads them idempotently into SQL Server. It is orchestrated with Prefect, exposes a FastAPI ingestion gateway, and integrates with n8n for external event triggers and notifications. Automated Excel reports and execution audit tables provide end-to-end traceability and Power BI readiness.
 
 ---
