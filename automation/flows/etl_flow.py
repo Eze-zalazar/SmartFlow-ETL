@@ -11,6 +11,7 @@ from prefect.cache_policies import NO_CACHE
 from sqlalchemy import Engine
 
 from automation.tasks.extract import ExtractionResult, compute_file_sha256, extract_files
+from automation.tasks.gsheets_connector import GoogleSheetsConfigError, fetch_gsheets_records
 from automation.tasks.load import (
     archive_processed_files,
     isolate_corrupt_files,
@@ -59,6 +60,22 @@ def extract_rest_task(
         client=client,
         mapper=mapper,
         records_key=records_key,
+    )
+
+
+@task(name="extraer-google-sheets", cache_policy=NO_CACHE)
+def extract_gsheets_task(
+    spreadsheet_id: str,
+    worksheet_name: str | None = None,
+    source_name: str = "google_sheets",
+    client: Any | None = None,
+) -> ExtractionResult:
+    """Task de Prefect para extraer registros desde Google Sheets."""
+    return fetch_gsheets_records(
+        spreadsheet_id=spreadsheet_id,
+        worksheet_name=worksheet_name,
+        source_name=source_name,
+        client=client,
     )
 
 
@@ -324,6 +341,76 @@ def run_rest_etl_flow(
     except Exception as exc:
         file_logger.error(
             f"Fallo técnico en SmartFlow REST ETL: {exc}",
+            extra={"error_category": "TECHNICAL_ERROR"},
+        )
+        raise
+    finally:
+        reset_execution_id(exec_token)
+
+
+@flow(name="smartflow-gsheets-etl-flow", log_prints=True)
+def run_gsheets_etl_flow(
+    spreadsheet_id: str,
+    worksheet_name: str | None = None,
+    source_name: str = "google_sheets",
+    reports_dir: Path = REPORTS_DIR,
+    errors_dir: Path = ERRORS_DIR,
+    failed_dir: Path = FAILED_DIR,
+    lock_dir: Path = INPUT_DIR.parent,
+    engine: Engine | None = None,
+    notify_webhook: bool = True,
+    client: Any | None = None,
+) -> dict[str, Any]:
+    """Ejecuta el pipeline SmartFlow ETL leyendo registros desde Google Sheets."""
+    logger = get_run_logger()
+    file_logger = setup_logging()
+    exec_token = set_execution_id("pending")
+    msg_start = f"Iniciando SmartFlow Google Sheets ETL sobre: {spreadsheet_id}"
+    logger.info(msg_start)
+    file_logger.info(msg_start)
+
+    try:
+        with etl_execution_lock(lock_dir / ".etl.lock"):
+            active_engine = init_db(engine)
+            try:
+                extraction = extract_gsheets_task(
+                    spreadsheet_id=spreadsheet_id,
+                    worksheet_name=worksheet_name,
+                    source_name=source_name,
+                    client=client,
+                )
+            except (GoogleSheetsConfigError, OSError) as exc:
+                save_dead_letter(
+                    source=source_name,
+                    payload={"spreadsheet_id": spreadsheet_id, "worksheet_name": worksheet_name},
+                    error=exc,
+                    error_category="TECHNICAL_ERROR",
+                    failed_dir=failed_dir,
+                    execution_id="pending",
+                )
+                raise
+
+            summary = _execute_core_pipeline(
+                active_engine=active_engine,
+                extraction=extraction,
+                reports_dir=reports_dir,
+                errors_dir=errors_dir,
+                failed_dir=failed_dir,
+                notify_webhook=notify_webhook,
+                logger=logger,
+                file_logger=file_logger,
+            )
+
+            msg_end = (
+                f"Ejecución Google Sheets #{summary['id_ejecucion']} finalizada con estado: "
+                f"{summary['estado']}"
+            )
+            logger.info(msg_end)
+            file_logger.info(msg_end)
+            return summary
+    except Exception as exc:
+        file_logger.error(
+            f"Fallo técnico en SmartFlow Google Sheets ETL: {exc}",
             extra={"error_category": "TECHNICAL_ERROR"},
         )
         raise

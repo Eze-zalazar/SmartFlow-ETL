@@ -59,6 +59,11 @@ def get_network_backoff_seconds() -> float:
     return max(0.0, float(raw))
 
 
+def get_google_service_account_json() -> str:
+    """Devuelve el JSON de credenciales de Service Account para Google Sheets desde el entorno."""
+    return os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
+
+
 def get_database_url(database_override: str | None = None) -> URL:
     """Construye la URL de conexión SQLAlchemy para SQL Server sin exponer credenciales."""
     host = os.getenv("SQL_SERVER_HOST", "localhost").strip()

@@ -7,4 +7,6 @@ fastapi
 uvicorn
 httpx
 python-dotenv
+gspread
+google-auth
 pytest
