@@ -1,0 +1,5 @@
+codigo_operacion,fecha,sucursal,cliente,producto,cantidad,precio_unitario
+SF-1001,2026-04-01,Norte,Ana Gomez,Teclado Mecanico,2,45000.00
+SF-1002,2026-04-01,Norte,Carlos Ruiz,Mouse Inalambrico,3,18500.50
+SF-1003,2026-04-02,Norte,Lucia Fernandez,Monitor 24 Pulgadas,1,210000.00
+SF-1004,2026-04-02,Norte,Pedro Lopez,Webcam HD,0,32000.00
