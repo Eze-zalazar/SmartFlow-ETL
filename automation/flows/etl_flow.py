@@ -16,12 +16,20 @@ from automation.tasks.load import (
     load_etl_results,
 )
 from automation.tasks.lock import etl_execution_lock
-from automation.tasks.notify import send_n8n_notification
+from automation.tasks.network import save_dead_letter
+from automation.tasks.notify import build_notification_payload, send_n8n_notification
 from automation.tasks.report import generate_errors_report, generate_results_report
 from automation.tasks.transform import transform_records
 from automation.tasks.validate import ValidationResult, validate_records
-from config.logging_config import setup_logging
-from config.settings import ERRORS_DIR, INPUT_DIR, PROCESSED_DIR, REPORTS_DIR, SUPPORTED_EXTENSIONS
+from config.logging_config import reset_execution_id, set_execution_id, setup_logging
+from config.settings import (
+    ERRORS_DIR,
+    FAILED_DIR,
+    INPUT_DIR,
+    PROCESSED_DIR,
+    REPORTS_DIR,
+    SUPPORTED_EXTENSIONS,
+)
 from database.connection import init_db
 from database.repository import get_processed_hashes
 
@@ -90,6 +98,7 @@ def run_etl_flow(
     processed_dir: Path = PROCESSED_DIR,
     reports_dir: Path = REPORTS_DIR,
     errors_dir: Path = ERRORS_DIR,
+    failed_dir: Path = FAILED_DIR,
     engine: Engine | None = None,
     archive_files: bool = True,
     notify_webhook: bool = True,
@@ -97,6 +106,7 @@ def run_etl_flow(
     """Ejecuta el pipeline completo: Extracción -> Validación -> Transformación -> Carga -> Reportes."""
     logger = get_run_logger()
     file_logger = setup_logging()
+    exec_token = set_execution_id("pending")
     msg_start = f"Iniciando SmartFlow ETL sobre la carpeta: {input_dir}"
     logger.info(msg_start)
     file_logger.info(msg_start)
@@ -127,6 +137,14 @@ def run_etl_flow(
             validation = validate_task(extraction.data)
             transformed_df = transform_task(validation.valid_data)
             summary = load_task(active_engine, extraction, validation, transformed_df)
+            set_execution_id(summary["id_ejecucion"])
+
+            if validation.rejected_records or extraction.file_errors:
+                file_logger.warning(
+                    f"Errores de datos detectados: {len(validation.rejected_records)} filas rechazadas, "
+                    f"{len(extraction.file_errors)} archivos con error.",
+                    extra={"error_category": "DATA_ERROR"},
+                )
 
             report_paths = report_task(
                 transformed_df,
@@ -160,9 +178,21 @@ def run_etl_flow(
                         file_logger.info("Notificación enviada a n8n correctamente.")
                 except httpx.HTTPError as exc:
                     summary["notificacion_n8n"] = False
-                    logger.warning(f"No se pudo notificar a n8n (datos ya guardados): {exc}")
+                    dead_letter_path = save_dead_letter(
+                        source="n8n_notify",
+                        payload=build_notification_payload(summary),
+                        error=exc,
+                        error_category="TECHNICAL_ERROR",
+                        failed_dir=failed_dir,
+                        execution_id=summary.get("id_ejecucion"),
+                    )
+                    summary["dead_letter_path"] = str(dead_letter_path)
+                    logger.warning(
+                        f"No se pudo notificar a n8n (datos guardados, dead-letter en {dead_letter_path}): {exc}"
+                    )
                     file_logger.warning(
-                        f"No se pudo notificar a n8n (datos ya guardados): {exc}"
+                        f"No se pudo notificar a n8n (dead-letter en {dead_letter_path}): {exc}",
+                        extra={"error_category": "TECHNICAL_ERROR"},
                     )
 
             msg_end = (
@@ -172,8 +202,13 @@ def run_etl_flow(
             file_logger.info(msg_end)
             return summary
     except Exception as exc:
-        file_logger.error(f"Fallo técnico en SmartFlow ETL: {exc}")
+        file_logger.error(
+            f"Fallo técnico en SmartFlow ETL: {exc}",
+            extra={"error_category": "TECHNICAL_ERROR"},
+        )
         raise
+    finally:
+        reset_execution_id(exec_token)
 
 
 if __name__ == "__main__":

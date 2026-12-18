@@ -65,6 +65,7 @@ def test_send_n8n_notification_raises_on_http_error() -> None:
             {"id_ejecucion": 1, "estado": "EXITOSO"},
             webhook_url="http://localhost:5678/webhook/test",
             client=client,
+            max_retries=0,
         )
 
 
@@ -96,6 +97,7 @@ def test_run_etl_flow_does_not_fail_when_n8n_unreachable(
         reports_dir=reports_dir,
         errors_dir=errors_dir,
         engine=engine,
+        failed_dir=tmp_path / "failed",
         notify_webhook=True,
     )
 

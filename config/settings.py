@@ -13,6 +13,7 @@ DATA_DIR = BASE_DIR / "data"
 INPUT_DIR = DATA_DIR / "input"
 PROCESSED_DIR = DATA_DIR / "processed"
 ERRORS_DIR = DATA_DIR / "errors"
+FAILED_DIR = DATA_DIR / "failed"
 REPORTS_DIR = BASE_DIR / "reports"
 
 SUPPORTED_EXTENSIONS = {".csv", ".xlsx"}
@@ -44,6 +45,18 @@ def get_prefect_deployment_name() -> str:
         "PREFECT_DEPLOYMENT_NAME",
         "smartflow-etl-flow/smartflow-etl-programado",
     ).strip()
+
+
+def get_network_max_retries() -> int:
+    """Devuelve la cantidad máxima de reintentos para tareas de red."""
+    raw = os.getenv("SMARTFLOW_NETWORK_MAX_RETRIES", "3").strip()
+    return max(0, int(raw))
+
+
+def get_network_backoff_seconds() -> float:
+    """Devuelve el delay base (en segundos) para backoff exponencial de red."""
+    raw = os.getenv("SMARTFLOW_NETWORK_BACKOFF_SECONDS", "1.0").strip()
+    return max(0.0, float(raw))
 
 
 def get_database_url(database_override: str | None = None) -> URL:
