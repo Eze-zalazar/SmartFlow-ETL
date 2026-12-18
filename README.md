@@ -213,6 +213,18 @@ SmartFlow ETL/
 
 ---
 
+## Rendimiento medido (dataset sintético)
+
+Ejecutando `python -m scripts.benchmark_etl --rows 2000 --sqlserver` sobre un **dataset sintético** de 2.000 filas (1.900 válidas y 100 rechazadas para ejercitar validación y errores) contra **SQL Server 2022 en Docker**, incluyendo arranque de Prefect, extracción, validación, transformación, carga SQL, generación de reportes Excel y archivado:
+
+- **Tiempo total end-to-end:** `10.27 s`
+- **Rendimiento medido:** `194.75 filas/s`
+
+> *Nota:* los valores corresponden a un dataset sintético generado localmente con `scripts/benchmark_etl.py` y sirven como referencia reproducible del flujo completo.
+
+---
+
 ## Limitaciones y próximos pasos
 
-- **Observabilidad y conectores:** pendiente incorporar logs JSON estructurados con `id_ejecucion`, dead-letter para fallos de red y conectores adicionales (API REST, Google Sheets y notificaciones reales en Slack/Teams).
+- **Observabilidad y conectores adicionales:** el proyecto cuenta con logs JSON estructurados, backoff exponencial, dead-letter en `data/failed/`, conectores para API REST y Google Sheets, webhook entrante `/webhook/trigger`, notificaciones Slack vía n8n y vistas analíticas para Power BI. Como evolución natural quedan el reprocesamiento automático desde `data/failed/` y la ejecución de tests de integración en GitHub Actions con SQL Server como service container.
+- **Material de portfolio:** guion de video demo de 90 segundos, checklist de seguridad y resumen para CV disponibles en [docs/portfolio_demo.md](docs/portfolio_demo.md).
