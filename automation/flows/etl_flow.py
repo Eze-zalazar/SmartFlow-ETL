@@ -1,5 +1,6 @@
 """Flow principal de Prefect que coordina todo el proceso SmartFlow ETL."""
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from automation.tasks.lock import etl_execution_lock
 from automation.tasks.network import save_dead_letter
 from automation.tasks.notify import build_notification_payload, send_n8n_notification
 from automation.tasks.report import generate_errors_report, generate_results_report
+from automation.tasks.rest_connector import InvalidApiResponseError, fetch_rest_records
 from automation.tasks.transform import transform_records
 from automation.tasks.validate import ValidationResult, validate_records
 from config.logging_config import reset_execution_id, set_execution_id, setup_logging
@@ -38,6 +40,26 @@ from database.repository import get_processed_hashes
 def extract_task(input_dir: Path, known_hashes: set[str] | None = None) -> ExtractionResult:
     """Task de Prefect para extraer archivos CSV y Excel."""
     return extract_files(input_dir, known_hashes=known_hashes)
+
+
+@task(name="extraer-api-rest", cache_policy=NO_CACHE)
+def extract_rest_task(
+    api_url: str,
+    source_name: str = "api_rest",
+    timeout_seconds: float = 10.0,
+    client: httpx.Client | None = None,
+    mapper: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    records_key: str | None = None,
+) -> ExtractionResult:
+    """Task de Prefect para extraer y mapear registros desde una API REST."""
+    return fetch_rest_records(
+        api_url=api_url,
+        source_name=source_name,
+        timeout_seconds=timeout_seconds,
+        client=client,
+        mapper=mapper,
+        records_key=records_key,
+    )
 
 
 @task(name="validar-registros")
@@ -92,6 +114,68 @@ def notify_task(summary: dict[str, Any]) -> bool:
     return send_n8n_notification(summary)
 
 
+def _execute_core_pipeline(
+    active_engine: Engine,
+    extraction: ExtractionResult,
+    reports_dir: Path,
+    errors_dir: Path,
+    failed_dir: Path,
+    notify_webhook: bool,
+    logger: Any,
+    file_logger: Any,
+) -> dict[str, Any]:
+    """Ejecuta el núcleo compartido: Validación -> Transformación -> Carga -> Reportes -> Notificación."""
+    validation = validate_task(extraction.data)
+    transformed_df = transform_task(validation.valid_data)
+    summary = load_task(active_engine, extraction, validation, transformed_df)
+    set_execution_id(summary["id_ejecucion"])
+
+    if validation.rejected_records or extraction.file_errors:
+        file_logger.warning(
+            f"Errores de datos detectados: {len(validation.rejected_records)} filas rechazadas, "
+            f"{len(extraction.file_errors)} archivos con error.",
+            extra={"error_category": "DATA_ERROR"},
+        )
+
+    report_paths = report_task(
+        transformed_df,
+        summary,
+        extraction,
+        validation,
+        reports_dir,
+        errors_dir,
+    )
+    summary.update(report_paths)
+
+    if notify_webhook:
+        try:
+            sent = notify_task(summary)
+            summary["notificacion_n8n"] = sent
+            if sent:
+                logger.info("Notificación enviada a n8n correctamente.")
+                file_logger.info("Notificación enviada a n8n correctamente.")
+        except httpx.HTTPError as exc:
+            summary["notificacion_n8n"] = False
+            dead_letter_path = save_dead_letter(
+                source="n8n_notify",
+                payload=build_notification_payload(summary),
+                error=exc,
+                error_category="TECHNICAL_ERROR",
+                failed_dir=failed_dir,
+                execution_id=summary.get("id_ejecucion"),
+            )
+            summary["dead_letter_path"] = str(dead_letter_path)
+            logger.warning(
+                f"No se pudo notificar a n8n (datos guardados, dead-letter en {dead_letter_path}): {exc}"
+            )
+            file_logger.warning(
+                f"No se pudo notificar a n8n (dead-letter en {dead_letter_path}): {exc}",
+                extra={"error_category": "TECHNICAL_ERROR"},
+            )
+
+    return summary
+
+
 @flow(name="smartflow-etl-flow", log_prints=True)
 def run_etl_flow(
     input_dir: Path = INPUT_DIR,
@@ -134,27 +218,16 @@ def run_etl_flow(
             logger.info(msg_extract)
             file_logger.info(msg_extract)
 
-            validation = validate_task(extraction.data)
-            transformed_df = transform_task(validation.valid_data)
-            summary = load_task(active_engine, extraction, validation, transformed_df)
-            set_execution_id(summary["id_ejecucion"])
-
-            if validation.rejected_records or extraction.file_errors:
-                file_logger.warning(
-                    f"Errores de datos detectados: {len(validation.rejected_records)} filas rechazadas, "
-                    f"{len(extraction.file_errors)} archivos con error.",
-                    extra={"error_category": "DATA_ERROR"},
-                )
-
-            report_paths = report_task(
-                transformed_df,
-                summary,
-                extraction,
-                validation,
-                reports_dir,
-                errors_dir,
+            summary = _execute_core_pipeline(
+                active_engine=active_engine,
+                extraction=extraction,
+                reports_dir=reports_dir,
+                errors_dir=errors_dir,
+                failed_dir=failed_dir,
+                notify_webhook=notify_webhook,
+                logger=logger,
+                file_logger=file_logger,
             )
-            summary.update(report_paths)
 
             if archive_files:
                 if extraction.processed_files:
@@ -169,32 +242,6 @@ def run_etl_flow(
                     logger.info(f"Archivos corruptos aislados en errors/: {len(isolated)}")
                     file_logger.info(f"Archivos corruptos aislados en errors/: {len(isolated)}")
 
-            if notify_webhook:
-                try:
-                    sent = notify_task(summary)
-                    summary["notificacion_n8n"] = sent
-                    if sent:
-                        logger.info("Notificación enviada a n8n correctamente.")
-                        file_logger.info("Notificación enviada a n8n correctamente.")
-                except httpx.HTTPError as exc:
-                    summary["notificacion_n8n"] = False
-                    dead_letter_path = save_dead_letter(
-                        source="n8n_notify",
-                        payload=build_notification_payload(summary),
-                        error=exc,
-                        error_category="TECHNICAL_ERROR",
-                        failed_dir=failed_dir,
-                        execution_id=summary.get("id_ejecucion"),
-                    )
-                    summary["dead_letter_path"] = str(dead_letter_path)
-                    logger.warning(
-                        f"No se pudo notificar a n8n (datos guardados, dead-letter en {dead_letter_path}): {exc}"
-                    )
-                    file_logger.warning(
-                        f"No se pudo notificar a n8n (dead-letter en {dead_letter_path}): {exc}",
-                        extra={"error_category": "TECHNICAL_ERROR"},
-                    )
-
             msg_end = (
                 f"Ejecución #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}"
             )
@@ -204,6 +251,79 @@ def run_etl_flow(
     except Exception as exc:
         file_logger.error(
             f"Fallo técnico en SmartFlow ETL: {exc}",
+            extra={"error_category": "TECHNICAL_ERROR"},
+        )
+        raise
+    finally:
+        reset_execution_id(exec_token)
+
+
+@flow(name="smartflow-rest-etl-flow", log_prints=True)
+def run_rest_etl_flow(
+    api_url: str,
+    source_name: str = "api_rest",
+    reports_dir: Path = REPORTS_DIR,
+    errors_dir: Path = ERRORS_DIR,
+    failed_dir: Path = FAILED_DIR,
+    lock_dir: Path = INPUT_DIR.parent,
+    engine: Engine | None = None,
+    notify_webhook: bool = True,
+    timeout_seconds: float = 10.0,
+    client: httpx.Client | None = None,
+    mapper: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    records_key: str | None = None,
+) -> dict[str, Any]:
+    """Ejecuta el pipeline SmartFlow ETL tomando datos desde una API REST."""
+    logger = get_run_logger()
+    file_logger = setup_logging()
+    exec_token = set_execution_id("pending")
+    msg_start = f"Iniciando SmartFlow REST ETL desde: {api_url}"
+    logger.info(msg_start)
+    file_logger.info(msg_start)
+
+    try:
+        with etl_execution_lock(lock_dir / ".etl.lock"):
+            active_engine = init_db(engine)
+            try:
+                extraction = extract_rest_task(
+                    api_url=api_url,
+                    source_name=source_name,
+                    timeout_seconds=timeout_seconds,
+                    client=client,
+                    mapper=mapper,
+                    records_key=records_key,
+                )
+            except (httpx.HTTPError, InvalidApiResponseError) as exc:
+                save_dead_letter(
+                    source=source_name,
+                    payload={"api_url": api_url},
+                    error=exc,
+                    error_category="TECHNICAL_ERROR",
+                    failed_dir=failed_dir,
+                    execution_id="pending",
+                )
+                raise
+
+            summary = _execute_core_pipeline(
+                active_engine=active_engine,
+                extraction=extraction,
+                reports_dir=reports_dir,
+                errors_dir=errors_dir,
+                failed_dir=failed_dir,
+                notify_webhook=notify_webhook,
+                logger=logger,
+                file_logger=file_logger,
+            )
+
+            msg_end = (
+                f"Ejecución REST #{summary['id_ejecucion']} finalizada con estado: {summary['estado']}"
+            )
+            logger.info(msg_end)
+            file_logger.info(msg_end)
+            return summary
+    except Exception as exc:
+        file_logger.error(
+            f"Fallo técnico en SmartFlow REST ETL: {exc}",
             extra={"error_category": "TECHNICAL_ERROR"},
         )
         raise
