@@ -33,4 +33,4 @@ RUN mkdir -p data/input data/processed data/errors reports logs
 
 EXPOSE 8000 4200
 
-CMD ["python", "-m", "automation.schedules.etl_schedule"]
+CMD ["sh", "-c", "uvicorn automation.api.gateway:app --host 0.0.0.0 --port ${PORT:-8000}"]
