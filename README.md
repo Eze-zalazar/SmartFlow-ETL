@@ -131,7 +131,7 @@ docker compose up -d --build
 ```
 
 Servicios disponibles:
-- **Gateway FastAPI (Swagger):** `http://127.0.0.1:8000/docs`
+- **Gateway FastAPI (Swagger local):** `http://127.0.0.1:8000/docs` (en Render `/docs` y `/openapi.json` están desactivados; `/health` sigue público)
 - **Prefect Server UI:** `http://127.0.0.1:4200`
 - **n8n UI:** `http://localhost:5678`
 - **SQL Server 2022:** `localhost,1433`

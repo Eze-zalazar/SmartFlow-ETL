@@ -17,6 +17,7 @@ FAILED_DIR = DATA_DIR / "failed"
 REPORTS_DIR = BASE_DIR / "reports"
 
 SUPPORTED_EXTENSIONS = {".csv", ".xlsx"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def get_database_name() -> str:
@@ -32,6 +33,21 @@ def get_n8n_webhook_url() -> str:
 def get_api_token() -> str:
     """Devuelve el token de autenticación para el Gateway HTTP."""
     return os.getenv("SMARTFLOW_API_TOKEN", "").strip()
+
+
+def is_api_docs_enabled() -> bool:
+    """Indica si Swagger y OpenAPI deben publicarse.
+
+    Por defecto están activos en desarrollo local. En Render (`RENDER=true`)
+    se ocultan para no documentar la superficie de ataque. Se puede forzar
+    con SMARTFLOW_ENABLE_DOCS=true|false.
+    """
+    raw = os.getenv("SMARTFLOW_ENABLE_DOCS", "").strip().lower()
+    if raw in {"1", "true", "yes"}:
+        return True
+    if raw in {"0", "false", "no"}:
+        return False
+    return os.getenv("RENDER", "").strip().lower() != "true"
 
 
 def get_prefect_api_url() -> str:

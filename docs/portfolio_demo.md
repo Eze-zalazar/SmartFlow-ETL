@@ -28,6 +28,7 @@
 - [x] Sin secretos, tokens, contraseñas ni claves privadas en el historial (`git grep` y `git log -S` limpios).
 - [x] Credenciales externas (`SQL_SERVER_PASSWORD`, `SMARTFLOW_API_TOKEN`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `SLACK_WEBHOOK_URL`) cargadas únicamente por variables de entorno.
 - [x] Logs JSON con filtro `SensitiveDataFilter` para enmascarar contraseñas y tokens.
+- [x] Swagger/OpenAPI desactivado en Render (`RENDER=true`); `/health` público y el resto protegido con `X-API-Key`.
 - [x] `README.md` sin rutas absolutas locales (`file:///...` o `C:\Users\...`), con resumen en inglés, Quick Start y `sample_data/`.
 - [x] Suite de CI en verde (`pytest -v -m "not integration"`) y tests de integración verificados contra SQL Server 2022 en Docker.
 
