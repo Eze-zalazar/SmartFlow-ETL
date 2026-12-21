@@ -1,9 +1,11 @@
 """Tareas de notificación saliente hacia n8n mediante Webhook HTTP."""
 
+from collections.abc import Callable
 from typing import Any
 
 import httpx
 
+from automation.tasks.network import retry_with_backoff
 from config.settings import get_n8n_webhook_url
 
 
@@ -30,8 +32,11 @@ def send_n8n_notification(
     webhook_url: str | None = None,
     timeout_seconds: float = 10.0,
     client: httpx.Client | None = None,
+    max_retries: int | None = None,
+    base_delay_seconds: float | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
 ) -> bool:
-    """Envía el resumen de ejecución al Webhook de n8n.
+    """Envía el resumen de ejecución al Webhook de n8n con reintentos y backoff.
 
     Devuelve True si se envió correctamente, o False si no hay URL configurada.
     """
@@ -41,13 +46,22 @@ def send_n8n_notification(
 
     payload = build_notification_payload(summary)
 
-    if client is not None:
-        response = client.post(target_url, json=payload, timeout=timeout_seconds)
-        response.raise_for_status()
+    def _post() -> bool:
+        if client is not None:
+            response = client.post(target_url, json=payload, timeout=timeout_seconds)
+            response.raise_for_status()
+            return True
+
+        with httpx.Client(timeout=timeout_seconds) as http_client:
+            response = http_client.post(target_url, json=payload)
+            response.raise_for_status()
         return True
 
-    with httpx.Client(timeout=timeout_seconds) as http_client:
-        response = http_client.post(target_url, json=payload)
-        response.raise_for_status()
+    retry_kwargs: dict[str, Any] = {
+        "max_retries": max_retries,
+        "base_delay_seconds": base_delay_seconds,
+    }
+    if sleep_fn is not None:
+        retry_kwargs["sleep_fn"] = sleep_fn
 
-    return True
+    return retry_with_backoff(_post, **retry_kwargs)

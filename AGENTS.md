@@ -344,3 +344,54 @@ Antes de comenzar la integración:
 6. Esperar aprobación antes de modificar código.
 
 La integración de n8n constituye una segunda fase y no debe alterar el funcionamiento de la primera versión de SmartFlow ETL.
+
+## ESTADO ACTUAL
+
+- Entregables 1 al 10: COMPLETADOS y verificados.
+- Fase 2 (integración con n8n): COMPLETADA y verificada.
+- Fase 3 (portfolio y producción): EN CURSO.
+
+## STACK ADICIONAL APROBADO (Fase 2)
+
+Además del stack de la sección 3, el proyecto usa:
+- FastAPI y Uvicorn: gateway de ingesta (`/health`, `/upload`, `/run-etl`).
+- httpx: notificaciones salientes hacia n8n.
+- n8n: capa de integración y notificaciones (Docker).
+- Prefect Server: seguimiento de ejecuciones.
+
+Aclaración: no hay frontend web. La API de FastAPI es solo un gateway.
+
+## FASE 3: PORTFOLIO, DESPLIEGUE E INTEGRACIONES
+
+### Objetivo
+Dejar SmartFlow ETL listo para presentarse como proyecto de Desarrollador de
+Automatizaciones: fácil de levantar, probado en CI, documentado y con integraciones
+adicionales.
+
+### Tareas aprobadas por adelantado
+1. Documentación: README con diagrama, Quick Start, decisiones técnicas y
+   limitaciones; datos de ejemplo en `sample_data/`.
+2. Calidad: GitHub Actions con Pytest y badge; type hints y linter (ruff).
+3. Despliegue: Dockerfile del pipeline y del gateway; Prefect Server en
+   `docker-compose.yml` para levantar todo con `docker compose up`.
+4. Robustez: reintentos con backoff, dead-letter de lo que falla,
+   logs estructurados con ID de ejecución.
+5. Integraciones nuevas (una por vez):
+   - Conector de entrada desde una API REST pública.
+   - Conector de entrada desde Google Sheets o Drive.
+   - Webhook entrante que dispare el flujo.
+   - Notificación por Slack o Teams (vía n8n).
+
+### Tareas que siguen requiriendo aprobación previa
+- Cualquier librería o servicio no listado arriba o en la sección 3.
+- Cambios al modelo de datos existente o migraciones de esquema.
+- Cualquier uso de IA/LLM dentro del ETL (ver sección 11).
+- Despliegue en servicios externos de pago.
+
+### Reglas de esta fase
+- No romper lo que ya funciona: los 35 tests deben seguir en verde.
+- Cada tarea se implementa, se prueba y se commitea por separado.
+- Los conectores nuevos reutilizan el flujo existente (extract → validate →
+  transform → load); no se duplica la lógica.
+- No inventar resultados de pruebas ni de rendimiento: medir y registrar.
+- Antes de cambiar Docker o SQL Server, explicar el impacto.

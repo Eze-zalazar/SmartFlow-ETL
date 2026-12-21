@@ -1,5 +1,6 @@
 """Pruebas unitarias de logging, enmascaramiento de secretos y manejo de fallos."""
 
+import json
 import logging
 from pathlib import Path
 
@@ -7,7 +8,12 @@ import pytest
 from sqlalchemy import create_engine
 
 from automation.flows.etl_flow import run_etl_flow
-from config.logging_config import SensitiveDataFilter, setup_logging
+from config.logging_config import (
+    SensitiveDataFilter,
+    reset_execution_id,
+    set_execution_id,
+    setup_logging,
+)
 from database.connection import init_db
 
 
@@ -41,6 +47,31 @@ def test_setup_logging_creates_log_file(tmp_path: Path) -> None:
     assert "Mensaje de prueba" in content
     assert "secreto" not in content
     logger.handlers.clear()
+
+
+def test_structured_json_logging_includes_execution_id_and_error_category(tmp_path: Path) -> None:
+    logger = logging.getLogger("smartflow")
+    logger.handlers.clear()
+
+    configured = setup_logging(log_dir=tmp_path)
+    token = set_execution_id(42)
+    try:
+        configured.warning("Fila inválida", extra={"error_category": "DATA_ERROR"})
+        configured.error("Timeout de red", extra={"error_category": "TECHNICAL_ERROR"})
+    finally:
+        reset_execution_id(token)
+        logger.handlers.clear()
+
+    lines = (tmp_path / "smartflow.log").read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 2
+
+    first = json.loads(lines[0])
+    second = json.loads(lines[1])
+    assert first["execution_id"] == "42"
+    assert first["error_category"] == "DATA_ERROR"
+    assert first["message"] == "Fila inválida"
+    assert second["execution_id"] == "42"
+    assert second["error_category"] == "TECHNICAL_ERROR"
 
 
 def test_run_etl_flow_missing_input_dir_raises(tmp_path: Path) -> None:

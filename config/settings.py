@@ -13,9 +13,11 @@ DATA_DIR = BASE_DIR / "data"
 INPUT_DIR = DATA_DIR / "input"
 PROCESSED_DIR = DATA_DIR / "processed"
 ERRORS_DIR = DATA_DIR / "errors"
+FAILED_DIR = DATA_DIR / "failed"
 REPORTS_DIR = BASE_DIR / "reports"
 
 SUPPORTED_EXTENSIONS = {".csv", ".xlsx"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def get_database_name() -> str:
@@ -33,6 +35,21 @@ def get_api_token() -> str:
     return os.getenv("SMARTFLOW_API_TOKEN", "").strip()
 
 
+def is_api_docs_enabled() -> bool:
+    """Indica si Swagger y OpenAPI deben publicarse.
+
+    Por defecto están activos en desarrollo local. En Render (`RENDER=true`)
+    se ocultan para no documentar la superficie de ataque. Se puede forzar
+    con SMARTFLOW_ENABLE_DOCS=true|false.
+    """
+    raw = os.getenv("SMARTFLOW_ENABLE_DOCS", "").strip().lower()
+    if raw in {"1", "true", "yes"}:
+        return True
+    if raw in {"0", "false", "no"}:
+        return False
+    return os.getenv("RENDER", "").strip().lower() != "true"
+
+
 def get_prefect_api_url() -> str:
     """Devuelve la URL base de la API REST de Prefect Server."""
     return os.getenv("SMARTFLOW_PREFECT_API_URL", "http://127.0.0.1:4200/api").strip().rstrip("/")
@@ -44,6 +61,23 @@ def get_prefect_deployment_name() -> str:
         "PREFECT_DEPLOYMENT_NAME",
         "smartflow-etl-flow/smartflow-etl-programado",
     ).strip()
+
+
+def get_network_max_retries() -> int:
+    """Devuelve la cantidad máxima de reintentos para tareas de red."""
+    raw = os.getenv("SMARTFLOW_NETWORK_MAX_RETRIES", "3").strip()
+    return max(0, int(raw))
+
+
+def get_network_backoff_seconds() -> float:
+    """Devuelve el delay base (en segundos) para backoff exponencial de red."""
+    raw = os.getenv("SMARTFLOW_NETWORK_BACKOFF_SECONDS", "1.0").strip()
+    return max(0.0, float(raw))
+
+
+def get_google_service_account_json() -> str:
+    """Devuelve el JSON de credenciales de Service Account para Google Sheets desde el entorno."""
+    return os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
 
 
 def get_database_url(database_override: str | None = None) -> URL:

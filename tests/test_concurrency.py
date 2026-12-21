@@ -55,6 +55,7 @@ def test_hash_dedup_skips_identical_file_on_rerun(tmp_path: Path) -> None:
         errors_dir=errors_dir,
         engine=engine,
         archive_files=False,
+        notify_webhook=False,
     )
     assert first["archivos_procesados"] == 1
     assert first["archivos_omitidos_hash"] == 0
@@ -67,6 +68,7 @@ def test_hash_dedup_skips_identical_file_on_rerun(tmp_path: Path) -> None:
         errors_dir=errors_dir,
         engine=engine,
         archive_files=False,
+        notify_webhook=False,
     )
     assert second["archivos_procesados"] == 0
     assert second["archivos_omitidos_hash"] == 1
@@ -90,6 +92,7 @@ def test_corrupt_file_is_isolated_to_errors_dir(tmp_path: Path) -> None:
         errors_dir=errors_dir,
         engine=engine,
         archive_files=True,
+        notify_webhook=False,
     )
 
     assert summary["estado"] == "CON_ERRORES"

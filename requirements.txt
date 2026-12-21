@@ -3,4 +3,10 @@ pandas
 openpyxl
 sqlalchemy
 pyodbc
+fastapi
+uvicorn
+httpx
+python-dotenv
+gspread
+google-auth
 pytest
