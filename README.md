@@ -2,19 +2,19 @@
 
 [![CI](https://github.com/Eze-zalazar/SmartFlow-ETL/actions/workflows/ci.yml/badge.svg)](https://github.com/Eze-zalazar/SmartFlow-ETL/actions/workflows/ci.yml)
 
-> **Resumen:** SmartFlow ETL es una plataforma de automatización modular en Python que procesa archivos CSV y Excel de múltiples sucursales, valida reglas de negocio, normaliza registros y los carga de forma idempotente en SQL Server. Está orquestada con Prefect, cuenta con una puerta de entrada de ingesta con FastAPI e integra n8n para activadores de eventos externos y notificaciones. Los informes automatizados en Excel y las tablas de auditoría de ejecución ofrecen trazabilidad completa y preparación para Power BI.
+> **Resumen:** SmartFlow ETL es una plataforma de automatización modular en Python orientada a procesos empresariales. Consolida datos de múltiples sucursales (CSV, Excel, API REST y Google Sheets), valida reglas de negocio de forma determinística, carga registros de manera idempotente en SQL Server y dispara alertas automáticas con n8n.
 
 ---
 
-## Problema y solución
+## Problema de negocio y solución
 
-Muchas empresas consolidan planillas de distintas sucursales de forma manual: abren archivos CSV y Excel, buscan filas incompletas o duplicadas, corrigen formatos y cargan bases de datos a mano.
+Muchas empresas consolidan planillas de distintas sucursales de forma manual: abren archivos CSV y Excel, buscan filas incompletas o duplicadas, corrigen formatos y cargan bases de datos a mano, generando retrasos operativos y errores silenciosos.
 
-**SmartFlow ETL** automatiza ese ciclo de punta a punta de forma **determinística, idempotente y trazable**:
-- Recibe archivos `.csv` y `.xlsx` (manualmente o vía eventos externos con n8n).
-- Valida campos obligatorios, tipos de datos y duplicados antes de cargar.
-- Separa registros válidos (almacenados en `ventas_consolidadas`) de filas rechazadas (registradas en `errores_procesamiento` y Excel de errores).
-- Evita reprocesos ante re-ejecuciones mediante hash SHA-256 por archivo y clave única en SQL Server.
+**SmartFlow ETL** automatiza ese ciclo de punta a punta con foco en confiabilidad y trazabilidad:
+- **Consolidación automatizada de sucursales:** ingesta unificada desde archivos `.csv`/`.xlsx`, conectores API REST / Google Sheets o eventos externos vía FastAPI y n8n.
+- **Eliminación de duplicados por hash SHA-256:** doble capa de idempotencia mediante hash SHA-256 por archivo (`archivos_ingestados`) y restricción `UNIQUE(codigo_operacion, sucursal)` en `ventas_consolidadas`.
+- **Validación determinística:** separa registros válidos de filas rechazadas (registradas en `errores_procesamiento` y Excel de errores) sin depender de reglas opacas ni IA en la transformación.
+- **Alertas ante errores:** notificaciones automáticas vía n8n (y Slack) con el resumen de cada ejecución, registros procesados, rechazados y archivo de reporte generado.
 
 ---
 
@@ -34,19 +34,29 @@ Muchas empresas consolidan planillas de distintas sucursales de forma manual: ab
 
 ---
 
-## Arquitectura
+## Arquitectura (4 capas)
 
 ```mermaid
 flowchart LR
-    IN["CSV / Excel<br/>(data/input/ o n8n + FastAPI)"] --> PREF["Prefect<br/>(run_etl_flow)"]
-    PREF --> ETL["Extract → Validate → Transform"]
-    ETL -->|Válidos| SQL[("SQL Server 2022<br/>ventas_consolidadas")]
-    ETL -->|Rechazados| ERR["errores_procesamiento<br/>+ data/errors/"]
-    SQL --> REP["reports/*.xlsx + Power BI"]
-    PREF -->|httpx Webhook| N8N["n8n (Alertas)"]
+    subgraph L1["1. Ingesta"]
+        IN["CSV / Excel<br/>API REST / Google Sheets<br/>n8n + FastAPI Gateway"]
+    end
+    subgraph L2["2. Orquestación"]
+        PREF["Prefect (run_etl_flow)<br/>lock + global_limit=1<br/>Extract → Validate → Transform"]
+    end
+    subgraph L3["3. Base de datos"]
+        SQL[("SQL Server 2022<br/>ventas_consolidadas<br/>archivos_ingestados<br/>errores_procesamiento<br/>ejecuciones_etl")]
+    end
+    subgraph L4["4. Salidas"]
+        OUT["Reportes Excel (reports/)<br/>Vistas Power BI<br/>Alertas n8n / Slack"]
+    end
+
+    L1 --> L2
+    L2 --> L3
+    L3 --> L4
 ```
 
-Para ver el diagrama completo (incluyendo Gateway FastAPI, Prefect Server y el modelo entidad-relación de las 4 tablas), consultá [docs/arquitectura.md](docs/arquitectura.md).
+Para ver el diagrama detallado (incluyendo Gateway FastAPI, Prefect Server y el modelo entidad-relación de las 4 tablas), consultá [docs/arquitectura.md](docs/arquitectura.md).
 
 ---
 
@@ -121,14 +131,16 @@ Al finalizar:
 
 ---
 
-## Modo avanzado: Despliegue completo con Docker (`docker compose up`)
+## Cómo ejecutarlo en 1 minuto (Docker)
 
-Para levantar toda la plataforma con un solo comando (SQL Server, Prefect Server, Gateway FastAPI, Worker ETL y n8n):
+Levantá toda la plataforma (SQL Server 2022, Prefect Server, Gateway FastAPI, Worker ETL y n8n) con un solo comando:
 
 ```bash
-cp .env.example .env   # o Copy-Item .env.example .env en PowerShell
+cp .env.example .env   # En PowerShell: Copy-Item .env.example .env
 docker compose up -d --build
 ```
+
+> Recordá definir `SQL_SERVER_PASSWORD` en `.env` cumpliendo la política de complejidad de SQL Server (mayúsculas, minúsculas, números y símbolo) y `SMARTFLOW_API_TOKEN` / `N8N_ENCRYPTION_KEY`.
 
 Servicios disponibles:
 - **Gateway FastAPI (Swagger local):** `http://127.0.0.1:8000/docs` (en Render `/docs` y `/openapi.json` están desactivados; `/health` sigue público)
@@ -224,7 +236,21 @@ Ejecutando `python -m scripts.benchmark_etl --rows 2000 --sqlserver` sobre un **
 
 ---
 
+## Evidencia visual
+
+Capturas de referencia de la plataforma en funcionamiento (ubicadas en `docs/assets/`):
+
+- **Orquestación en Prefect Server:** ![Prefect UI](docs/assets/prefect_ui.png)
+- **Workflows de automatización en n8n:** ![n8n Workflows](docs/assets/n8n_workflows.png)
+- **Gateway FastAPI (Swagger):** ![Swagger Gateway](docs/assets/swagger_gateway.png)
+- **Tablero operativo en Power BI:** ![Power BI Dashboard](docs/assets/powerbi_dashboard.png)
+
+---
+
 ## Limitaciones y próximos pasos
 
 - **Observabilidad y conectores adicionales:** el proyecto cuenta con logs JSON estructurados, backoff exponencial, dead-letter en `data/failed/`, conectores para API REST y Google Sheets, webhook entrante `/webhook/trigger`, notificaciones Slack vía n8n y vistas analíticas para Power BI. Como evolución natural quedan el reprocesamiento automático desde `data/failed/` y la ejecución de tests de integración en GitHub Actions con SQL Server como service container.
-- **Material de portfolio:** guion de video demo de 90 segundos, checklist de seguridad y resumen para CV disponibles en [docs/portfolio_demo.md](docs/portfolio_demo.md).
+- **Documentación y material de portfolio:**
+  - Arquitectura y modelo de datos: [docs/arquitectura.md](docs/arquitectura.md)
+  - Guía y medidas DAX para Power BI: [docs/powerbi.md](docs/powerbi.md)
+  - Guion de video demo, checklist de seguridad y resumen para CV: [docs/portfolio_demo.md](docs/portfolio_demo.md)
