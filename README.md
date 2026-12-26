@@ -14,7 +14,7 @@ Muchas empresas consolidan planillas de distintas sucursales de forma manual: ab
 - **Consolidación automatizada de sucursales:** ingesta unificada desde archivos `.csv`/`.xlsx`, conectores API REST / Google Sheets o eventos externos vía FastAPI y n8n.
 - **Eliminación de duplicados por hash SHA-256:** doble capa de idempotencia mediante hash SHA-256 por archivo (`archivos_ingestados`) y restricción `UNIQUE(codigo_operacion, sucursal)` en `ventas_consolidadas`.
 - **Validación determinística:** separa registros válidos de filas rechazadas (registradas en `errores_procesamiento` y Excel de errores) sin depender de reglas opacas ni IA en la transformación.
-- **Alertas ante errores:** notificaciones automáticas vía n8n (y Slack) con el resumen de cada ejecución, registros procesados, rechazados y archivo de reporte generado.
+- **Alertas ante errores:** notificaciones automáticas por correo electrónico vía n8n con el resumen de cada ejecución, registros procesados, rechazados y archivo de reporte generado.
 
 ---
 
@@ -48,7 +48,7 @@ flowchart LR
         SQL[("SQL Server 2022<br/>ventas_consolidadas<br/>archivos_ingestados<br/>errores_procesamiento<br/>ejecuciones_etl")]
     end
     subgraph L4["4. Salidas"]
-        OUT["Reportes Excel (reports/)<br/>Vistas Power BI<br/>Alertas n8n / Slack"]
+        OUT["Reportes Excel (reports/)<br/>Vistas Power BI<br/>Alertas n8n (Email)"]
     end
 
     L1 --> L2
@@ -249,7 +249,7 @@ Capturas de referencia de la plataforma en funcionamiento (ubicadas en `docs/ass
 
 ## Limitaciones y próximos pasos
 
-- **Observabilidad y conectores adicionales:** el proyecto cuenta con logs JSON estructurados, backoff exponencial, dead-letter en `data/failed/`, conectores para API REST y Google Sheets, webhook entrante `/webhook/trigger`, notificaciones Slack vía n8n y vistas analíticas para Power BI. Como evolución natural quedan el reprocesamiento automático desde `data/failed/` y la ejecución de tests de integración en GitHub Actions con SQL Server como service container.
+- **Observabilidad y conectores adicionales:** el proyecto cuenta con logs JSON estructurados, backoff exponencial, dead-letter en `data/failed/`, conectores para API REST y Google Sheets, webhook entrante `/webhook/trigger`, notificaciones por correo electrónico vía n8n y vistas analíticas para Power BI. Como evolución natural quedan el reprocesamiento automático desde `data/failed/` y la ejecución de tests de integración en GitHub Actions con SQL Server como service container.
 - **Documentación y material de portfolio:**
   - Arquitectura y modelo de datos: [docs/arquitectura.md](docs/arquitectura.md)
   - Guía y medidas DAX para Power BI: [docs/powerbi.md](docs/powerbi.md)
