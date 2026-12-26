@@ -253,4 +253,5 @@ Capturas de referencia de la plataforma en funcionamiento (ubicadas en `docs/ass
 - **Documentación y material de portfolio:**
   - Arquitectura y modelo de datos: [docs/arquitectura.md](docs/arquitectura.md)
   - Guía y medidas DAX para Power BI: [docs/powerbi.md](docs/powerbi.md)
-  - Guion de video demo, checklist de seguridad y resumen para CV: [docs/portfolio_demo.md](docs/portfolio_demo.md)
+
+
