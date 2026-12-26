@@ -9,7 +9,8 @@ from prefect import flow
 from sqlalchemy import create_engine
 
 from automation.flows.etl_flow import notify_task, run_etl_flow
-from automation.tasks.notify import send_n8n_notification
+from automation.tasks.notify import build_notification_payload, send_n8n_notification
+from config.settings import BASE_DIR
 from database.connection import init_db
 
 
@@ -129,3 +130,20 @@ def test_notify_task_retries_on_network_error_with_mocked_delay(
     result = _retry_flow()
     assert result is True
     assert attempts == 3
+
+
+def test_build_notification_payload_sanitizes_absolute_report_paths(tmp_path: Path) -> None:
+    inside_project = BASE_DIR / "reports" / "resultado_ejecucion_3006.xlsx"
+    outside_project = tmp_path / "errores_ejecucion_3006.xlsx"
+
+    payload = build_notification_payload(
+        {
+            "id_ejecucion": 3006,
+            "estado": "EXITOSO",
+            "reporte_resultados": str(inside_project),
+            "reporte_errores": str(outside_project),
+        }
+    )
+
+    assert payload["reporte_resultados"] == "reports/resultado_ejecucion_3006.xlsx"
+    assert payload["reporte_errores"] == "errores_ejecucion_3006.xlsx"

@@ -1,12 +1,28 @@
 """Tareas de notificación saliente hacia n8n mediante Webhook HTTP."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 from automation.tasks.network import retry_with_backoff
-from config.settings import get_n8n_webhook_url
+from config.settings import BASE_DIR, get_n8n_webhook_url
+
+
+def _sanitize_report_path(path_value: Any) -> str | None:
+    """Convierte rutas locales absolutas en rutas relativas al proyecto o nombre de archivo."""
+    if not path_value:
+        return None
+
+    path = Path(str(path_value))
+    if not path.is_absolute():
+        return path.as_posix()
+
+    try:
+        return path.resolve().relative_to(BASE_DIR.resolve()).as_posix()
+    except ValueError:
+        return path.name
 
 
 def build_notification_payload(summary: dict[str, Any]) -> dict[str, Any]:
@@ -22,8 +38,8 @@ def build_notification_payload(summary: dict[str, Any]) -> dict[str, Any]:
         "registros_rechazados": summary.get("registros_rechazados", 0),
         "insertados": summary.get("insertados", 0),
         "duplicados_omitidos": summary.get("duplicados_omitidos", 0),
-        "reporte_resultados": summary.get("reporte_resultados"),
-        "reporte_errores": summary.get("reporte_errores"),
+        "reporte_resultados": _sanitize_report_path(summary.get("reporte_resultados")),
+        "reporte_errores": _sanitize_report_path(summary.get("reporte_errores")),
     }
 
 
